@@ -1,0 +1,133 @@
+import type { Language } from "./types";
+
+export type I18nKey =
+  | "app.name"
+  | "nav.onboarding"
+  | "nav.chat"
+  | "nav.history"
+  | "nav.settings"
+  | "status.localReady"
+  | "status.localOffline"
+  | "onboarding.title"
+  | "onboarding.subtitle"
+  | "onboarding.start"
+  | "chat.placeholder"
+  | "chat.emptyTitle"
+  | "chat.emptySubtitle"
+  | "chat.new"
+  | "chat.memory"
+  | "chat.knowledge"
+  | "chat.stop"
+  | "chat.copy"
+  | "chat.retry"
+  | "history.title"
+  | "history.search"
+  | "history.empty"
+  | "settings.title"
+  | "settings.model"
+  | "settings.embedding"
+  | "settings.language"
+  | "settings.systemPrompt"
+  | "settings.documents"
+  | "settings.import"
+  | "settings.temperature"
+  | "settings.topP"
+  | "settings.topK"
+  | "settings.contextWindow"
+  | "settings.save"
+  | "settings.saved"
+  | "settings.ollamaHelp"
+  | "sources.title"
+  | "errors.ollama"
+  | "test.englishOnly";
+
+const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
+  "zh-CN": {
+    "app.name": "FinanceChat",
+    "nav.onboarding": "欢迎",
+    "nav.chat": "聊天",
+    "nav.history": "历史",
+    "nav.settings": "设置",
+    "status.localReady": "本地引擎就绪",
+    "status.localOffline": "本地引擎未连接",
+    "onboarding.title": "把私密智能留在你的 Mac 上",
+    "onboarding.subtitle": "连接本机 Ollama，使用 gemma4:e2b 对话，并用 bge-m3 建立长期记忆和本地知识库。",
+    "onboarding.start": "开始使用",
+    "chat.placeholder": "输入问题，或让知识库参与回答...",
+    "chat.emptyTitle": "Luminous Local",
+    "chat.emptySubtitle": "私密智能，运行在你的本机硅片上。",
+    "chat.new": "新对话",
+    "chat.memory": "长期记忆",
+    "chat.knowledge": "知识库",
+    "chat.stop": "停止",
+    "chat.copy": "复制",
+    "chat.retry": "重新生成",
+    "history.title": "历史对话",
+    "history.search": "搜索会话或消息",
+    "history.empty": "还没有历史。发起一段对话后会出现在这里。",
+    "settings.title": "系统设置",
+    "settings.model": "聊天模型",
+    "settings.embedding": "Embedding 模型",
+    "settings.language": "语言",
+    "settings.systemPrompt": "系统提示词",
+    "settings.documents": "本地知识库",
+    "settings.import": "导入文件",
+    "settings.temperature": "创造性",
+    "settings.topP": "Top P",
+    "settings.topK": "Top K",
+    "settings.contextWindow": "上下文窗口",
+    "settings.save": "保存设置",
+    "settings.saved": "已保存",
+    "settings.ollamaHelp": "请先启动 Ollama，并确认已安装 gemma4:e2b 与 bge-m3:latest。",
+    "sources.title": "引用来源",
+    "errors.ollama": "无法连接本机 Ollama。"
+  },
+  "en-US": {
+    "app.name": "FinanceChat",
+    "nav.onboarding": "Welcome",
+    "nav.chat": "Chat",
+    "nav.history": "History",
+    "nav.settings": "Settings",
+    "status.localReady": "Local Engine Ready",
+    "status.localOffline": "Local Engine Offline",
+    "onboarding.title": "Keep private intelligence on your Mac",
+    "onboarding.subtitle": "Connect local Ollama, chat with gemma4:e2b, and build memory plus a local knowledge base with bge-m3.",
+    "onboarding.start": "Start",
+    "chat.placeholder": "Ask anything, or let the knowledge base join...",
+    "chat.emptyTitle": "Luminous Local",
+    "chat.emptySubtitle": "Private intelligence, running natively on your silicon.",
+    "chat.new": "New chat",
+    "chat.memory": "Memory",
+    "chat.knowledge": "Knowledge",
+    "chat.stop": "Stop",
+    "chat.copy": "Copy",
+    "chat.retry": "Regenerate",
+    "history.title": "Conversation History",
+    "history.search": "Search conversations or messages",
+    "history.empty": "No history yet. Start a chat and it will appear here.",
+    "settings.title": "System Settings",
+    "settings.model": "Chat model",
+    "settings.embedding": "Embedding model",
+    "settings.language": "Language",
+    "settings.systemPrompt": "System prompt",
+    "settings.documents": "Local knowledge base",
+    "settings.import": "Import files",
+    "settings.temperature": "Temperature",
+    "settings.topP": "Top P",
+    "settings.topK": "Top K",
+    "settings.contextWindow": "Context window",
+    "settings.save": "Save settings",
+    "settings.saved": "Saved",
+    "settings.ollamaHelp": "Start Ollama and confirm gemma4:e2b plus bge-m3:latest are installed.",
+    "sources.title": "Sources",
+    "errors.ollama": "Cannot connect to local Ollama.",
+    "test.englishOnly": "English only"
+  }
+};
+
+export const translate = (language: Language, key: string): string => {
+  const typedKey = key as I18nKey;
+  return dictionaries[language][typedKey] ?? dictionaries["en-US"][typedKey] ?? key;
+};
+
+export const createTranslator = (language: Language) => (key: string) => translate(language, key);
