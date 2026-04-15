@@ -1,7 +1,17 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "@renderer/App";
-import type { ChatDoneEvent, ChatErrorEvent, ChatTraceEvent, ChatTokenEvent, Settings } from "@shared/types";
+import type {
+  ChatDoneEvent,
+  ChatErrorEvent,
+  ChatSendRequest,
+  ChatSendResult,
+  ChatTraceEvent,
+  ChatTokenEvent,
+  Conversation,
+  Message,
+  Settings
+} from "@shared/types";
 
 const rendererBridge = vi.hoisted(() => {
   const defaultSettings: Settings = {
@@ -20,7 +30,12 @@ const rendererBridge = vi.hoisted(() => {
 
   return {
     state: {
-      settings: defaultSettings
+      settings: defaultSettings,
+      conversations: [] as Conversation[],
+      lastSendRequest: null as ChatSendRequest | null,
+      sendImpl: (async (_request: ChatSendRequest): Promise<ChatSendResult> => {
+        throw new Error("send not implemented in renderer test");
+      }) as (request: ChatSendRequest) => Promise<ChatSendResult>
     },
     callbacks: {
       token: null as ((event: ChatTokenEvent) => void) | null,
@@ -49,8 +64,8 @@ vi.mock("@renderer/api", () => ({
       })
     },
     conversations: {
-      list: async () => [],
-      get: async () => null,
+      list: async () => rendererBridge.state.conversations,
+      get: async (id: string) => rendererBridge.state.conversations.find((conversation) => conversation.id === id) ?? null,
       delete: async () => []
     },
     documents: {
@@ -62,8 +77,9 @@ vi.mock("@renderer/api", () => ({
       search: async () => []
     },
     chat: {
-      send: async () => {
-        throw new Error("send not implemented in renderer test");
+      send: async (request: ChatSendRequest) => {
+        rendererBridge.state.lastSendRequest = request;
+        return rendererBridge.state.sendImpl(request);
       },
       stop: async () => undefined,
       onToken: (callback: (event: ChatTokenEvent) => void) => {
@@ -117,6 +133,11 @@ describe("App renderer", () => {
       knowledgeEnabled: true,
       onboarded: false
     };
+    rendererBridge.state.conversations = [];
+    rendererBridge.state.lastSendRequest = null;
+    rendererBridge.state.sendImpl = async (_request: ChatSendRequest): Promise<ChatSendResult> => {
+      throw new Error("send not implemented in renderer test");
+    };
     rendererBridge.callbacks.token = null;
     rendererBridge.callbacks.trace = null;
     rendererBridge.callbacks.done = null;
@@ -131,6 +152,74 @@ describe("App renderer", () => {
     });
     expect(screen.getAllByText(/gemma4:e2b/).length).toBeGreaterThan(0);
     expect(screen.getByText("开始使用")).toBeInTheDocument();
+  });
+
+  it("renders guided starter prompts when the chat is empty after onboarding", async () => {
+    rendererBridge.state.settings = {
+      ...rendererBridge.state.settings,
+      onboarded: true
+    };
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("我是您的智能理财助手，专注 A 股市场。")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。")
+    ).toBeInTheDocument();
+    expect(screen.getByText("你可以直接输入问题，也可以先点下面的示例。")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "今天大盘怎么看？" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "帮我分析一下贵州茅台的基本面" })).toBeInTheDocument();
+  });
+
+  it("submits a starter prompt through the normal send flow", async () => {
+    rendererBridge.state.settings = {
+      ...rendererBridge.state.settings,
+      onboarded: true
+    };
+
+    const prompt = "今天大盘怎么看？";
+    const userMessage: Message = {
+      id: "user-1",
+      role: "user",
+      content: prompt,
+      createdAt: "2026-04-15T10:00:00.000Z"
+    };
+    const assistantMessage: Message = {
+      id: "assistant-1",
+      role: "assistant",
+      content: "今天市场整体偏震荡，建议先关注成交量和北向资金变化。",
+      createdAt: "2026-04-15T10:00:05.000Z"
+    };
+    const conversation: Conversation = {
+      id: "conv-1",
+      title: prompt,
+      createdAt: "2026-04-15T10:00:00.000Z",
+      updatedAt: "2026-04-15T10:00:05.000Z",
+      messages: [userMessage, assistantMessage]
+    };
+
+    rendererBridge.state.sendImpl = async (_request: ChatSendRequest): Promise<ChatSendResult> => {
+      rendererBridge.state.conversations = [conversation];
+      return {
+        requestId: "req-1",
+        conversationId: conversation.id,
+        userMessage,
+        assistantMessage
+      };
+    };
+
+    render(<App />);
+
+    const starterPrompt = await screen.findByRole("button", { name: prompt });
+    fireEvent.click(starterPrompt);
+
+    await waitFor(() => {
+      expect(rendererBridge.state.lastSendRequest?.content).toBe(prompt);
+    });
+    expect(await screen.findByText("今天市场整体偏震荡，建议先关注成交量和北向资金变化。")).toBeInTheDocument();
+    expect(screen.queryByText("你可以直接输入问题，也可以先点下面的示例。")).not.toBeInTheDocument();
   });
 
   it("merges live tool trace events into the visible assistant message", async () => {

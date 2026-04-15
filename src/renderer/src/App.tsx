@@ -20,9 +20,18 @@ import {
   Trash2
 } from "lucide-react";
 import { api } from "./api";
+import { renderAssistantMarkdown } from "./renderAssistantMarkdown";
 import { createTranslator } from "../../shared/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../../shared/settings";
-import type { Conversation, DocumentRecord, Message, OllamaHealth, Settings, ToolTraceEntry } from "../../shared/types";
+import type {
+  Conversation,
+  DocumentRecord,
+  Language,
+  Message,
+  OllamaHealth,
+  Settings,
+  ToolTraceEntry
+} from "../../shared/types";
 import "./styles.css";
 
 type View = "onboarding" | "chat" | "history" | "settings";
@@ -53,6 +62,18 @@ const createLocalMessage = (role: "user" | "assistant", content: string): Messag
   content,
   createdAt: nowIso()
 });
+
+const starterPromptsByLanguage: Record<Language, string[]> = {
+  "zh-CN": ["今天大盘怎么看？", "帮我分析一下贵州茅台的基本面", "看看宁德时代最近三天的消息面", "给我一份稳健型投资建议"],
+  "en-US": [
+    "What is the market doing today?",
+    "Analyze Kweichow Moutai's fundamentals",
+    "Summarize CATL news from the last 3 days",
+    "Give me a conservative investment suggestion"
+  ]
+};
+
+const getStarterPrompts = (language: Language) => starterPromptsByLanguage[language] ?? starterPromptsByLanguage["en-US"];
 
 function StatusPill({ health, settings }: { health: OllamaHealth; settings: Settings }) {
   const ready = health.running && health.chatModelAvailable && health.embeddingModelAvailable;
@@ -227,7 +248,11 @@ export function MessageBlock({ message, t }: { message: Message; t: (key: string
             <p>{message.thinking}</p>
           </div>
         ) : null}
-        {message.content ? <p>{message.content}</p> : !message.thinking ? <p>...</p> : null}
+        {message.content ? (
+          <div className="assistant-markdown">{renderAssistantMarkdown(message.content)}</div>
+        ) : !message.thinking ? (
+          <p>...</p>
+        ) : null}
         <ToolTrace entries={message.toolTrace ?? []} />
         <Sources message={message} t={t} />
         <div className="message-actions">
@@ -242,6 +267,42 @@ export function MessageBlock({ message, t }: { message: Message; t: (key: string
         </div>
       </div>
     </article>
+  );
+}
+
+function GuidedEmptyChat({
+  t,
+  language,
+  onSelectPrompt,
+  isSending
+}: {
+  t: (key: string) => string;
+  language: Language;
+  onSelectPrompt: (prompt: string) => void;
+  isSending: boolean;
+}) {
+  const starterPrompts = getStarterPrompts(language);
+
+  return (
+    <div className="guided-empty-chat">
+      <article className="message-row assistant-row">
+        <div className="assistant-label">
+          <span>LUMINOUS AI</span>
+        </div>
+        <div className="assistant-message guided-empty-card">
+          <p className="guided-empty-greeting">{t("chat.guidedGreeting")}</p>
+          <p>{t("chat.guidedCapabilities")}</p>
+          <p className="guided-empty-handoff">{t("chat.guidedHandoff")}</p>
+          <div className="guided-starter-prompts">
+            {starterPrompts.map((prompt) => (
+              <button key={prompt} type="button" disabled={isSending} onClick={() => onSelectPrompt(prompt)}>
+                {prompt}
+              </button>
+            ))}
+          </div>
+        </div>
+      </article>
+    </div>
   );
 }
 
@@ -293,13 +354,12 @@ function ChatPage({
 
       <section className="chat-stream">
         {messages.length === 0 ? (
-          <div className="empty-chat">
-            <div className="empty-icon">
-              <MessageSquare size={28} />
-            </div>
-            <h3>{t("chat.emptyTitle")}</h3>
-            <p>{t("chat.emptySubtitle")}</p>
-          </div>
+          <GuidedEmptyChat
+            t={t}
+            language={settings.language}
+            onSelectPrompt={onSend}
+            isSending={isSending}
+          />
         ) : (
           messages.map((message) => <MessageBlock key={message.id} message={message} t={t} />)
         )}

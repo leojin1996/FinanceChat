@@ -91,7 +91,7 @@ The greeting card should communicate:
 
 For Chinese, the initial direction should stay close to the user's screenshot and current product scope. Example copy:
 
-- greeting: `你好，我是 FinanceHub 智能理财助手，专注 A 股市场。`
+- greeting: `我是您的智能理财助手，专注 A 股市场。`
 - capabilities: `我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。`
 - handoff: `你可以直接输入问题，也可以先点下面的示例。`
 

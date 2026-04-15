@@ -9,3 +9,9 @@ playwright-report/
 python_tools/.env
 __pycache__/
 *.py[cod]
+docs/
+.temp/
+.vscode/
+.idea/
+.pytest_cache/
+.ruff_cache/

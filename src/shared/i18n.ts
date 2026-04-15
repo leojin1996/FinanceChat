@@ -14,6 +14,9 @@ export type I18nKey =
   | "chat.placeholder"
   | "chat.emptyTitle"
   | "chat.emptySubtitle"
+  | "chat.guidedGreeting"
+  | "chat.guidedCapabilities"
+  | "chat.guidedHandoff"
   | "chat.new"
   | "chat.memory"
   | "chat.knowledge"
@@ -56,6 +59,9 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.placeholder": "输入问题，或让知识库参与回答...",
     "chat.emptyTitle": "Luminous Local",
     "chat.emptySubtitle": "私密智能，运行在你的本机硅片上。",
+    "chat.guidedGreeting": "我是您的智能理财助手，专注 A 股市场。",
+    "chat.guidedCapabilities": "我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。",
+    "chat.guidedHandoff": "你可以直接输入问题，也可以先点下面的示例。",
     "chat.new": "新对话",
     "chat.memory": "长期记忆",
     "chat.knowledge": "知识库",
@@ -96,6 +102,9 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.placeholder": "Ask anything, or let the knowledge base join...",
     "chat.emptyTitle": "Luminous Local",
     "chat.emptySubtitle": "Private intelligence, running natively on your silicon.",
+    "chat.guidedGreeting": "Hello, I'm the FinanceHub investment assistant, focused on the A-share market.",
+    "chat.guidedCapabilities": "I can help you review stocks, analyze fundamentals and financials, track market and news signals, and organize investment ideas around your goals.",
+    "chat.guidedHandoff": "You can type your own question, or start with one of these examples.",
     "chat.new": "New chat",
     "chat.memory": "Memory",
     "chat.knowledge": "Knowledge",
