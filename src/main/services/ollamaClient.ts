@@ -40,6 +40,41 @@ export interface ChatOnceInput {
   signal?: AbortSignal;
 }
 
+export interface OllamaFunctionToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface OllamaToolCall {
+  type: "function";
+  function: {
+    index?: number;
+    name: string;
+    arguments: unknown;
+  };
+}
+
+export interface ChatWithToolsInput {
+  model: string;
+  messages: OllamaChatMessage[];
+  tools: OllamaFunctionToolDefinition[];
+  options: ChatOnceInput["options"];
+  signal?: AbortSignal;
+}
+
+export interface ChatWithToolsResult {
+  message: {
+    role: "assistant";
+    content: string;
+    thinking?: string;
+    toolCalls?: OllamaToolCall[];
+  };
+}
+
 const createAbortError = (reason?: unknown): Error => {
   if (reason instanceof Error) {
     return reason;
@@ -171,6 +206,74 @@ export class OllamaClient {
     const content = body.message?.content ?? "";
     const thinking = body.message?.thinking ?? "";
     return `${thinking}${content}`.trim();
+  }
+
+  async chatWithTools(input: ChatWithToolsInput): Promise<ChatWithToolsResult> {
+    const url = new URL(`${this.baseUrl}/api/chat`);
+    const requestBody = JSON.stringify({
+      model: input.model,
+      messages: input.messages,
+      tools: input.tools,
+      options: input.options,
+      stream: false
+    });
+
+    const response = await this.fetchImpl(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: requestBody,
+      signal: input.signal
+    });
+
+    if (!response.ok) {
+      throw new Error(`Ollama chat failed: ${response.status} ${await response.text()}`);
+    }
+
+    const body = (await response.json()) as {
+      message?: {
+        role?: "assistant";
+        content?: string;
+        thinking?: string;
+        tool_calls?: Array<{
+          type?: "function";
+          function?: {
+            index?: number;
+            name?: string;
+            arguments?: Record<string, unknown>;
+          };
+        }>;
+      };
+      error?: string;
+    };
+    if (body.error) {
+      throw new Error(body.error);
+    }
+
+    const toolCalls: OllamaToolCall[] = [];
+    for (const call of body.message?.tool_calls ?? []) {
+      const name = call.function?.name;
+      if (typeof name !== "string" || name.length === 0) {
+        continue;
+      }
+
+      toolCalls.push({
+        type: "function",
+        function: {
+          index: call.function?.index,
+          name,
+          arguments: call.function?.arguments ?? {}
+        }
+      });
+    }
+
+    return {
+      message: {
+        role: "assistant",
+        content: body.message?.content ?? "",
+        thinking: body.message?.thinking ?? undefined,
+        toolCalls
+      }
+    };
   }
 
   async streamChat(input: StreamChatInput): Promise<StreamChatResult> {

@@ -3,8 +3,11 @@ import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, shell } from "electron";
 import { is } from "@electron-toolkit/utils";
 import { AppStore } from "./services/appStore";
+import { AkshareToolsClient } from "./services/akshareToolsClient";
 import { ChatService } from "./services/chatService";
+import { FundamentalAnalyzerToolsClient } from "./services/fundamentalAnalyzerToolsClient";
 import { KnowledgeService } from "./services/knowledgeService";
+import { NewsAggregatorToolsClient } from "./services/newsAggregatorToolsClient";
 import { OllamaClient } from "./services/ollamaClient";
 import { WeatherToolsClient } from "./services/weatherToolsClient";
 import { createToolsRuntimeService } from "./services/toolsRuntimeService";
@@ -54,8 +57,26 @@ app.whenReady().then(async () => {
   const weatherTools = toolsRuntime.baseUrl
     ? new WeatherToolsClient({ baseUrl: toolsRuntime.baseUrl })
     : undefined;
+  const akshareTools = toolsRuntime.baseUrl
+    ? new AkshareToolsClient({ baseUrl: toolsRuntime.baseUrl })
+    : undefined;
+  const fundamentalAnalyzerTools = toolsRuntime.baseUrl
+    ? new FundamentalAnalyzerToolsClient({ baseUrl: toolsRuntime.baseUrl })
+    : undefined;
+  const newsAggregatorTools = toolsRuntime.baseUrl
+    ? new NewsAggregatorToolsClient({ baseUrl: toolsRuntime.baseUrl })
+    : undefined;
   const knowledge = new KnowledgeService(store, ollama);
-  const chat = new ChatService(store, ollama, knowledge, ollama, weatherTools);
+  const chat = new ChatService(
+    store,
+    ollama,
+    knowledge,
+    ollama,
+    weatherTools,
+    akshareTools,
+    fundamentalAnalyzerTools,
+    newsAggregatorTools
+  );
   registerIpc({ store, ollama, knowledge, chat });
 
   await createWindow();

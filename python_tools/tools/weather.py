@@ -6,12 +6,15 @@ import json
 import math
 import os
 import ssl
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any, Callable, Literal
 
+from python_tools.data.china_prefecture_cities import CHINA_PREFECTURE_CITIES, ChinaPrefectureCity, iter_city_aliases
 from python_tools.models import (
     WeatherToolRequest,
     WeatherToolResponsePayload,
@@ -129,39 +132,111 @@ class ResolvedPlace:
     source: Literal["user-input", "ip-geolocation"]
 
 
-def geocode_open_meteo(name: str, fetcher: FetchJsonFn) -> ResolvedPlace | None:
-    q = urllib.parse.quote_plus(name.strip())
-    if not q:
+def _contains_cjk(value: str) -> bool:
+    return any("\u4e00" <= ch <= "\u9fff" for ch in value)
+
+
+def normalize_city_lookup_key(value: str) -> str:
+    clean = value.strip()
+    if not clean:
+        return ""
+    if _contains_cjk(clean):
+        return "".join(clean.split())
+
+    normalized = unicodedata.normalize("NFKD", clean)
+    chars: list[str] = []
+    for ch in normalized:
+        if unicodedata.category(ch) == "Mn":
+            continue
+        if ch.isalnum():
+            chars.append(ch.lower())
+    return "".join(chars)
+
+
+def build_china_city_alias_index() -> dict[str, list[ChinaPrefectureCity]]:
+    index: dict[str, list[ChinaPrefectureCity]] = defaultdict(list)
+    for city in CHINA_PREFECTURE_CITIES:
+        seen_keys: set[str] = set()
+        for alias in iter_city_aliases(city):
+            key = normalize_city_lookup_key(alias)
+            if not key or key in seen_keys:
+                continue
+            seen_keys.add(key)
+            index[key].append(city)
+    return dict(index)
+
+
+CHINA_CITY_ALIAS_INDEX = build_china_city_alias_index()
+
+
+def find_china_city_record(name: str) -> ChinaPrefectureCity | None:
+    key = normalize_city_lookup_key(name)
+    if not key:
         return None
-    url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language=en&format=json"
-    data = fetcher(url, _GEO_TIMEOUT)
-    if not isinstance(data, dict):
+    matches = CHINA_CITY_ALIAS_INDEX.get(key)
+    if not matches or len(matches) != 1:
         return None
-    results = data.get("results")
-    if not isinstance(results, list) or not results:
+    return matches[0]
+
+
+def resolve_china_city(name: str) -> ResolvedPlace | None:
+    city = find_china_city_record(name)
+    if city is None:
         return None
-    first = results[0]
-    if not isinstance(first, dict):
-        return None
-    try:
-        lat = float(first["latitude"])
-        lon = float(first["longitude"])
-        tz = str(first.get("timezone") or "UTC")
-        country = str(first.get("country") or "")
-        name = str(first.get("name") or "")
-        admin1 = first.get("admin1")
-        region = str(admin1) if admin1 is not None else None
-    except (KeyError, TypeError, ValueError):
-        return None
+    region = city["regionCn"]
+    if region == city["officialCn"]:
+        region = None
     return ResolvedPlace(
-        city=name or "Unknown",
+        city=city["english"],
         region=region,
-        country=country or "Unknown",
-        latitude=lat,
-        longitude=lon,
-        timezone=tz,
+        country="China",
+        latitude=city["latitude"],
+        longitude=city["longitude"],
+        timezone=city["timezone"],
         source="user-input",
     )
+
+
+def geocode_open_meteo(name: str, fetcher: FetchJsonFn) -> ResolvedPlace | None:
+    clean = name.strip()
+    if not clean:
+        return None
+
+    languages = ["zh", "en"] if _contains_cjk(clean) else ["en"]
+    for language in languages:
+        q = urllib.parse.quote_plus(clean)
+        if not q:
+            continue
+        url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=1&language={language}&format=json"
+        data = fetcher(url, _GEO_TIMEOUT)
+        if not isinstance(data, dict):
+            continue
+        results = data.get("results")
+        if not isinstance(results, list) or not results:
+            continue
+        first = results[0]
+        if not isinstance(first, dict):
+            continue
+        try:
+            lat = float(first["latitude"])
+            lon = float(first["longitude"])
+            tz = str(first.get("timezone") or "UTC")
+            country = str(first.get("country") or "")
+            resolved_name = str(first.get("name") or "")
+            admin1 = first.get("admin1")
+            region = str(admin1) if admin1 is not None else None
+        except (KeyError, TypeError, ValueError):
+            continue
+        return ResolvedPlace(
+            city=resolved_name or "Unknown",
+            region=region,
+            country=country or "Unknown",
+            latitude=lat,
+            longitude=lon,
+            timezone=tz,
+            source="user-input",
+        )
+    return None
 
 
 def get_public_ip(fetcher: FetchJsonFn) -> str | None:
@@ -231,6 +306,9 @@ def geocode_ip(ip: str, fetcher: FetchJsonFn) -> ResolvedPlace | None:
 def resolve_location(req: WeatherToolRequest, fetcher: FetchJsonFn) -> ResolvedPlace | None:
     """Prefer explicit place name; otherwise IP when allowed."""
     if req.locationQuery.strip():
+        city = resolve_china_city(req.locationQuery)
+        if city is not None:
+            return city
         return geocode_open_meteo(req.locationQuery, fetcher)
     if req.useIpLocation:
         ip = get_public_ip(fetcher)

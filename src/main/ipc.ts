@@ -72,6 +72,7 @@ export const registerIpc = ({ store, ollama, knowledge, chat }: IpcServices): vo
   ipcMain.handle("chat.send", async (event, request: ChatSendRequest) =>
     chat.send(request, {
       onToken: (payload) => event.sender.send("chat.token", payload),
+      onTrace: (payload) => event.sender.send("chat.trace", payload),
       onDone: (payload) => event.sender.send("chat.done", payload),
       onError: (payload) => event.sender.send("chat.error", payload)
     })

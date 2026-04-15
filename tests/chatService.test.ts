@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { AppStore } from "@main/services/appStore";
 import { ChatService } from "@main/services/chatService";
-import type { RetrievedSource, WeatherToolArguments } from "@shared/types";
+import type {
+  AkshareToolArguments,
+  FundamentalAnalyzerToolArguments,
+  NewsAggregatorToolArguments,
+  RetrievedSource,
+  WeatherToolArguments
+} from "@shared/types";
 
 describe("ChatService", () => {
   const createStore = async (): Promise<AppStore> => {
@@ -190,6 +196,605 @@ describe("ChatService", () => {
     expect(callWeather).not.toHaveBeenCalled();
     expect(indexMemory).toHaveBeenCalledTimes(1);
     expect(streamChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("weather-like prompt falls back to heuristic weather routing when model returns none", async () => {
+    const store = await createStore();
+    const decisionChatOnce = vi.fn(async () => '{"tool":"none"}');
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async (input) => {
+      expect(input.messages[0]?.content).toContain("Weather tool data (ground truth; do not invent beyond this):");
+      return { content: "北京当前晴朗。" };
+    });
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        resolvedLocation: {
+          city: "Beijing",
+          region: "Beijing",
+          country: "China",
+          latitude: 39.9075,
+          longitude: 116.39723,
+          timezone: "Asia/Shanghai",
+          source: "user-input" as const
+        },
+        current: {
+          temperatureC: 15.1,
+          weatherCode: 0,
+          isDay: false
+        },
+        forecast: [
+          {
+            date: "2026-04-14",
+            weatherCode: 3,
+            tempMinC: 10.8,
+            tempMaxC: 18.8
+          }
+        ]
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      { chatOnce: decisionChatOnce },
+      { callWeather }
+    );
+
+    const result = await service.send({
+      requestId: "req-weather-heuristic-none",
+      content: "北京天气怎么样",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(result.assistantMessage.content).toBe("北京当前晴朗。");
+    expect(search).toHaveBeenCalledWith(
+      "北京天气怎么样",
+      expect.any(Object),
+      expect.objectContaining({
+        memoryEnabled: false,
+        knowledgeEnabled: true
+      })
+    );
+    expect(callWeather).toHaveBeenCalledWith(
+      {
+        locationQuery: "北京",
+        useIpLocation: false,
+        days: 3,
+        includeLifestyleAdvice: true
+      },
+      expect.any(AbortSignal)
+    );
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("weather-like prompt still uses heuristic routing when decision stage throws", async () => {
+    const store = await createStore();
+    const decisionChatOnce = vi.fn(async () => {
+      throw new Error("routing failed");
+    });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "记得带伞。" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        resolvedLocation: {
+          city: "Shanghai",
+          country: "China",
+          latitude: 31.23,
+          longitude: 121.47,
+          timezone: "Asia/Shanghai",
+          source: "ip-geolocation" as const
+        },
+        current: {
+          temperatureC: 20,
+          weatherCode: 61,
+          isDay: true
+        },
+        forecast: [
+          {
+            date: "2026-04-14",
+            weatherCode: 61,
+            tempMinC: 18,
+            tempMaxC: 24
+          }
+        ]
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      { chatOnce: decisionChatOnce },
+      { callWeather }
+    );
+
+    const result = await service.send({
+      requestId: "req-weather-heuristic-error",
+      content: "今天要带伞吗？",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(result.assistantMessage.content).toBe("记得带伞。");
+    expect(search).toHaveBeenCalledWith(
+      "今天要带伞吗？",
+      expect.any(Object),
+      expect.objectContaining({
+        memoryEnabled: false,
+        knowledgeEnabled: true
+      })
+    );
+    expect(callWeather).toHaveBeenCalledWith(
+      {
+        locationQuery: "",
+        useIpLocation: true,
+        days: 3,
+        includeLifestyleAdvice: true
+      },
+      expect.any(AbortSignal)
+    );
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("runs a native tool loop and returns the post-tool model answer", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "weather.get_weather",
+                arguments: {
+                  locationQuery: "Beijing",
+                  useIpLocation: false,
+                  days: 3,
+                  includeLifestyleAdvice: true
+                }
+              }
+            }
+          ]
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "北京现在 15.1C，空气质量较差。"
+        }
+      });
+    const decisionChatOnce = vi.fn(async () => '{"tool":"none"}');
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        resolvedLocation: {
+          city: "Beijing",
+          region: "Beijing",
+          country: "China",
+          latitude: 39.9075,
+          longitude: 116.39723,
+          timezone: "Asia/Shanghai",
+          source: "user-input" as const
+        },
+        current: {
+          temperatureC: 15.1,
+          weatherCode: 0,
+          isDay: false
+        },
+        forecast: []
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: decisionChatOnce,
+        chatWithTools
+      } as never,
+      { callWeather }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop",
+      content: "北京天气怎么样",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callWeather).toHaveBeenCalledTimes(1);
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("北京现在 15.1C，空气质量较差。");
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("runs a native tool loop with akshare and returns the post-tool model answer", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "akshare.query_market_data",
+                arguments: {
+                  market: "stock",
+                  action: "quote",
+                  query: "贵州茅台",
+                  startDate: "",
+                  endDate: "",
+                  period: "daily",
+                  adjust: "none",
+                  reportType: "balance_sheet",
+                  limit: 10
+                } satisfies AkshareToolArguments
+              }
+            }
+          ]
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "贵州茅台最新报价已返回。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台报价摘要",
+        market: "stock" as const,
+        action: "quote" as const,
+        resolvedQuery: "600519",
+        upstream: "ak.stock_zh_a_spot_em",
+        columns: ["代码", "名称", "最新价"],
+        rows: [{ 代码: "600519", 名称: "贵州茅台", 最新价: 1500.12 }],
+        rowCount: 1,
+        sampled: false
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-akshare",
+      content: "看看贵州茅台最新报价",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callAkshare).toHaveBeenCalledWith(
+      {
+        market: "stock",
+        action: "quote",
+        query: "贵州茅台",
+        startDate: "",
+        endDate: "",
+        period: "daily",
+        adjust: "none",
+        reportType: "balance_sheet",
+        limit: 10
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("贵州茅台最新报价已返回。");
+  });
+
+  it("runs a native tool loop with the fundamental analyzer and returns the post-tool model answer", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "fundamental_analyzer.analyze_company",
+                arguments: {
+                  query: "贵州茅台",
+                  market: "cn_stock"
+                } satisfies FundamentalAnalyzerToolArguments
+              }
+            }
+          ]
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "贵州茅台基本面扎实，但当前估值偏高。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台基本面稳健，但估值偏高。",
+        market: "cn_stock" as const,
+        analysisVersion: "v1_cn_stock",
+        resolvedCompany: {
+          name: "贵州茅台",
+          code: "600519",
+          tsCode: "600519.SH",
+          exchange: "SSE",
+          industry: "白酒"
+        },
+        sourceBreakdown: {
+          companyProfile: "tushare",
+          valuation: "akshare"
+        },
+        companyProfile: {},
+        scorecard: {
+          financialQuality: { score: 5 as const, reason: "现金流和利润质量好" },
+          profitability: { score: 5 as const, reason: "ROE与毛利率领先" },
+          growth: { score: 4 as const, reason: "增长趋稳" },
+          valuation: { score: 2 as const, reason: "估值高于同行" },
+          risk: { score: 4 as const, reason: "红旗较少" },
+          overall: { score: 4 as const, reason: "基本面强但估值贵" }
+        },
+        financialQuality: {},
+        profitability: {},
+        growth: {},
+        valuation: {},
+        peerComparison: {},
+        riskFlags: [],
+        conclusion: {
+          oneLineVerdict: "值得跟踪，但需要更好的价格。",
+          highlights: [],
+          coreRisks: [],
+          watchItems: []
+        }
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-fundamental",
+      content: "帮我做一下贵州茅台的基本面分析",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callFundamentalAnalyzer).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        market: "cn_stock"
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callAkshare).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("贵州茅台基本面扎实，但当前估值偏高。");
+  });
+
+  it("runs a native tool loop with the news aggregator and returns the post-tool model answer", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "news_aggregator.aggregate_news",
+                arguments: {
+                  query: "贵州茅台",
+                  scope: "stock",
+                  days: 3,
+                  limit: 10
+                } satisfies NewsAggregatorToolArguments
+              }
+            }
+          ]
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "贵州茅台近三天消息面偏中性，关注批价变化。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn();
+    const callNewsAggregator = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台近 3 天新闻情绪偏中性。",
+        query: "贵州茅台",
+        scope: "stock" as const,
+        days: 3,
+        sentimentOverview: {
+          positive: 0,
+          negative: 0,
+          neutral: 1,
+          temperature: "中性" as const
+        },
+        coreEvents: [
+          {
+            title: "贵州茅台经营保持稳定",
+            url: "https://example.com/news",
+            source: "example.com",
+            content: "公司经营保持稳定。",
+            publishedDate: "2026-04-15",
+            sentiment: "中性" as const,
+            score: 0.88
+          }
+        ],
+        storylines: ["市场关注批价变化"],
+        watchItems: ["关注后续渠道价格"],
+        sourcesUsed: ["Tavily"],
+        notes: ["情绪仅基于标题和摘要关键词。"]
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer },
+      { callNewsAggregator }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-news",
+      content: "帮我聚合一下贵州茅台最近消息面",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callNewsAggregator).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        scope: "stock",
+        days: 3,
+        limit: 10
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callAkshare).not.toHaveBeenCalled();
+    expect(callFundamentalAnalyzer).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("贵州茅台近三天消息面偏中性，关注批价变化。");
+  });
+
+  it("uses the native tool loop for non-weather prompts and still indexes memory when no tool is needed", async () => {
+    const store = await createStore();
+    const chatWithTools = vi.fn(async () => ({
+      message: {
+        role: "assistant" as const,
+        content: "Launch looks ready from local notes."
+      }
+    }));
+    const decisionChatOnce = vi.fn(async () => '{"tool":"none"}');
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search: async () => [],
+        indexMemory
+      },
+      {
+        chatOnce: decisionChatOnce,
+        chatWithTools
+      } as never,
+      { callWeather }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-no-tool",
+      content: "Check launch readiness",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(1);
+    expect(decisionChatOnce).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("Launch looks ready from local notes.");
+    expect(indexMemory).toHaveBeenCalledWith(
+      result.conversationId,
+      "Check launch readiness",
+      expect.stringContaining("Launch looks ready from local notes."),
+      expect.any(Object)
+    );
   });
 
   it("rethrows abort when cancelled during tool decision stage", async () => {

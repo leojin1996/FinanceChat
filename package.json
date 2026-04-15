@@ -8,12 +8,20 @@
   "scripts": {
     "dev": "env -u ELECTRON_RUN_AS_NODE electron-vite dev",
     "build": "tsc --noEmit && electron-vite build",
+    "build:python-tools": "bash scripts/build-python-tools.sh",
     "dist": "npm run build && electron-builder --mac dmg --config electron-builder.yml",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "npm run build && playwright test",
+    "test:tools:e2e": "node scripts/tools-live-e2e.mjs",
+    "test:tools:e2e:diagnostic": "env TOOLS_LIVE_E2E_STRICT=0 node scripts/tools-live-e2e.mjs",
+    "test:tools:e2e:direct": "env TOOLS_LIVE_E2E_DIRECT_NETWORK=1 node scripts/tools-live-e2e.mjs",
     "lint": "tsc --noEmit",
-    "smoke:weather": "node scripts/weather-sidecar-smoke.mjs"
+    "smoke:weather": "node scripts/weather-sidecar-smoke.mjs",
+    "smoke:akshare": "node scripts/akshare-sidecar-smoke.mjs",
+    "smoke:fundamental": "node scripts/fundamental-analyzer-sidecar-smoke.mjs",
+    "smoke:news": "node scripts/news-aggregator-sidecar-smoke.mjs",
+    "smoke:news:live": "env NEWS_SMOKE_STRICT_OK=1 node scripts/news-aggregator-sidecar-smoke.mjs"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.1",

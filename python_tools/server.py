@@ -8,9 +8,24 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from python_tools.models import WeatherToolRequest, err_response
-from python_tools.models import WeatherToolResponsePayload
+from python_tools.env import load_python_tools_dotenv
+from python_tools.models import (
+    AkshareToolRequest,
+    AkshareToolResponsePayload,
+    FundamentalAnalyzerToolRequest,
+    FundamentalAnalyzerToolResponsePayload,
+    NewsAggregatorToolRequest,
+    NewsAggregatorToolResponsePayload,
+    WeatherToolRequest,
+    WeatherToolResponsePayload,
+    err_response,
+)
+from python_tools.tools.akshare_router import run_akshare_tool
+from python_tools.tools.fundamental_analyzer_router import run_fundamental_analyzer_tool
+from python_tools.tools.news_aggregator_router import run_news_aggregator_tool
 from python_tools.tools.weather import run_weather_tool
+
+load_python_tools_dotenv()
 
 
 class ToolServer(ThreadingHTTPServer):
@@ -41,7 +56,7 @@ class ToolRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0].rstrip("/")
-        if path != "/tools/weather":
+        if path not in {"/tools/weather", "/tools/akshare", "/tools/fundamental-analyzer", "/tools/news-aggregator"}:
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"ok": False, "error": {"code": "not_found", "message": "Unknown path."}},
@@ -76,16 +91,55 @@ class ToolRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        req = WeatherToolRequest.from_json(data)
+        if path == "/tools/weather":
+            req = WeatherToolRequest.from_json(data)
+            if req is None:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    err_response("invalid_arguments", "Invalid weather tool arguments."),
+                )
+                return
+
+            result: WeatherToolResponsePayload = run_weather_tool(req)
+            # Logical failures use HTTP 200 + JSON { ok: false } so the Electron client can parse the body.
+            self._send_json(HTTPStatus.OK, dict(result))
+            return
+
+        if path == "/tools/fundamental-analyzer":
+            req = FundamentalAnalyzerToolRequest.from_json(data)
+            if req is None:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    err_response("invalid_arguments", "Invalid fundamental analyzer arguments."),
+                )
+                return
+
+            result: FundamentalAnalyzerToolResponsePayload = run_fundamental_analyzer_tool(req)
+            self._send_json(HTTPStatus.OK, dict(result))
+            return
+
+        if path == "/tools/news-aggregator":
+            req = NewsAggregatorToolRequest.from_json(data)
+            if req is None:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    err_response("invalid_arguments", "Invalid news aggregator arguments."),
+                )
+                return
+
+            result: NewsAggregatorToolResponsePayload = run_news_aggregator_tool(req)
+            self._send_json(HTTPStatus.OK, dict(result))
+            return
+
+        req = AkshareToolRequest.from_json(data)
         if req is None:
             self._send_json(
                 HTTPStatus.BAD_REQUEST,
-                err_response("invalid_arguments", "Invalid weather tool arguments."),
+                err_response("invalid_arguments", "Invalid AkShare tool arguments."),
             )
             return
 
-        result: WeatherToolResponsePayload = run_weather_tool(req)
-        # Logical failures use HTTP 200 + JSON { ok: false } so the Electron client can parse the body.
+        result = run_akshare_tool(req)
         self._send_json(HTTPStatus.OK, dict(result))
 
 

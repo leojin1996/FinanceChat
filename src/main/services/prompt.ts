@@ -8,8 +8,18 @@ export interface BuildChatMessagesInput {
 }
 
 export interface OllamaChatMessage {
-  role: "system" | "user" | "assistant";
+  role: "system" | "user" | "assistant" | "tool";
   content: string;
+  thinking?: string;
+  tool_name?: string;
+  tool_calls?: Array<{
+    type: "function";
+    function: {
+      index?: number;
+      name: string;
+      arguments: unknown;
+    };
+  }>;
 }
 
 const sourceLabel = (source: RetrievedSource): string => {
@@ -59,6 +69,40 @@ export const buildChatMessages = ({
 
   return [
     system,
+    ...recentMessages
+      .filter((message) => message.role !== "system")
+      .slice(-12)
+      .map((message) => ({
+        role: message.role,
+        content: message.content
+      }))
+  ];
+};
+
+export const buildToolLoopMessages = ({
+  settings,
+  recentMessages,
+  retrievedSources,
+  maxContextChars = 12000
+}: BuildChatMessagesInput): OllamaChatMessage[] => {
+  const contextBlock = buildContextBlock(retrievedSources, maxContextChars);
+  const systemParts = [
+    settings.systemPrompt,
+    `Reply in ${settings.language}.`,
+    "You may use the available tools when they materially improve correctness.",
+    "If a tool result is provided later in the conversation, treat it as authoritative evidence.",
+    "Use local context as reference material only. If the answer is not supported by context or tool results, say what is uncertain."
+  ];
+
+  if (contextBlock) {
+    systemParts.push(`Local context:\n${contextBlock}`);
+  }
+
+  return [
+    {
+      role: "system",
+      content: systemParts.join("\n\n")
+    },
     ...recentMessages
       .filter((message) => message.role !== "system")
       .slice(-12)

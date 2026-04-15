@@ -38,6 +38,7 @@ export const api: FinanceChatApi =
       },
       stop: async () => undefined,
       onToken: noopUnsubscribe,
+      onTrace: noopUnsubscribe,
       onDone: noopUnsubscribe,
       onError: noopUnsubscribe
     }

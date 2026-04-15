@@ -22,7 +22,7 @@ import {
 import { api } from "./api";
 import { createTranslator } from "../../shared/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../../shared/settings";
-import type { Conversation, DocumentRecord, Message, OllamaHealth, Settings } from "../../shared/types";
+import type { Conversation, DocumentRecord, Message, OllamaHealth, Settings, ToolTraceEntry } from "../../shared/types";
 import "./styles.css";
 
 type View = "onboarding" | "chat" | "history" | "settings";
@@ -179,6 +179,30 @@ function Sources({ message, t }: { message: Message; t: (key: string) => string 
   );
 }
 
+function ToolTrace({ entries }: { entries: ToolTraceEntry[] }) {
+  if (!entries.length) {
+    return null;
+  }
+
+  return (
+    <div className="tool-trace">
+      <div className="tool-trace-header">Tool Trace</div>
+      {entries.map((entry) => (
+        <div key={entry.id} className={`tool-trace-entry tool-trace-${entry.step}`}>
+          <div className="tool-trace-meta">
+            <strong>{entry.toolName ?? entry.step}</strong>
+            <span>Round {entry.round}</span>
+          </div>
+          {entry.summary ? <p>{entry.summary}</p> : null}
+          {entry.argumentsJson ? <pre>{entry.argumentsJson}</pre> : null}
+          {entry.resultJson ? <pre>{entry.resultJson}</pre> : null}
+          {entry.error ? <p className="tool-trace-error">{entry.error}</p> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function MessageBlock({ message, t }: { message: Message; t: (key: string) => string }) {
   if (message.role === "user") {
     return (
@@ -204,6 +228,7 @@ export function MessageBlock({ message, t }: { message: Message; t: (key: string
           </div>
         ) : null}
         {message.content ? <p>{message.content}</p> : !message.thinking ? <p>...</p> : null}
+        <ToolTrace entries={message.toolTrace ?? []} />
         <Sources message={message} t={t} />
         <div className="message-actions">
           <button onClick={() => navigator.clipboard.writeText(message.content)}>
@@ -602,6 +627,31 @@ export default function App() {
         });
       });
     });
+    const offTrace = api.chat.onTrace((event) => {
+      setCurrentConversation((current) =>
+        current && current.id === event.conversationId ? { ...current, updatedAt: nowIso() } : current
+      );
+      setMessages((current) => {
+        const existing = current.find((message) => message.id === event.messageId);
+        if (!existing) {
+          return [
+            ...current,
+            {
+              id: event.messageId,
+              role: "assistant",
+              content: "",
+              toolTrace: [event.entry],
+              createdAt: nowIso()
+            }
+          ];
+        }
+        return current.map((message) =>
+          message.id === event.messageId
+            ? { ...message, toolTrace: [...(message.toolTrace ?? []), event.entry] }
+            : message
+        );
+      });
+    });
     const offDone = api.chat.onDone(() => {
       setPendingRequestId(null);
       void refresh();
@@ -612,6 +662,7 @@ export default function App() {
     });
     return () => {
       offToken();
+      offTrace();
       offDone();
       offError();
     };

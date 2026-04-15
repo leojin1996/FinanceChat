@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseToolDecisionJson } from "@main/services/toolDecision";
+import { inferWeatherToolDecision, parseToolDecisionJson } from "@main/services/toolDecision";
 
 describe("parseToolDecisionJson", () => {
   it("parses plain JSON object", () => {
@@ -38,5 +38,35 @@ describe("parseToolDecisionJson", () => {
         includeLifestyleAdvice: false
       }
     });
+  });
+});
+
+describe("inferWeatherToolDecision", () => {
+  it("infers a named Chinese city for obvious weather prompts", () => {
+    expect(inferWeatherToolDecision("北京天气怎么样")).toEqual({
+      tool: "weather",
+      arguments: {
+        locationQuery: "北京",
+        useIpLocation: false,
+        days: 3,
+        includeLifestyleAdvice: true
+      }
+    });
+  });
+
+  it("falls back to IP location when no place is named", () => {
+    expect(inferWeatherToolDecision("今天要带伞吗？")).toEqual({
+      tool: "weather",
+      arguments: {
+        locationQuery: "",
+        useIpLocation: true,
+        days: 3,
+        includeLifestyleAdvice: true
+      }
+    });
+  });
+
+  it("ignores unrelated prompts", () => {
+    expect(inferWeatherToolDecision("总结一下这个季度的财报重点")).toBeNull();
   });
 });

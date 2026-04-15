@@ -157,4 +157,79 @@ describe("OllamaClient", () => {
       { kind: "content", token: "local" }
     ]);
   });
+
+  it("sends native tools to /api/chat and parses tool calls", async () => {
+    const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe("POST");
+      const payload = JSON.parse(String(init?.body)) as {
+        model: string;
+        stream: boolean;
+        tools?: Array<{ function?: { name?: string } }>;
+      };
+      expect(payload.model).toBe("gemma4:e2b");
+      expect(payload.stream).toBe(false);
+      expect(payload.tools?.[0]?.function?.name).toBe("weather.get_weather");
+
+      return jsonResponse({
+        message: {
+          role: "assistant",
+          content: "",
+          tool_calls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "weather.get_weather",
+                arguments: {
+                  locationQuery: "Beijing",
+                  useIpLocation: false,
+                  days: 3,
+                  includeLifestyleAdvice: true
+                }
+              }
+            }
+          ]
+        }
+      });
+    });
+    const client = new OllamaClient("http://127.0.0.1:11434", fetchImpl);
+
+    await expect(
+      client.chatWithTools({
+        model: "gemma4:e2b",
+        messages: [{ role: "user", content: "北京天气怎么样" }],
+        tools: [
+          {
+            type: "function",
+            function: {
+              name: "weather.get_weather",
+              description: "Get weather",
+              parameters: { type: "object", properties: {}, required: [] }
+            }
+          }
+        ],
+        options: { temperature: 0, top_p: 0.9, top_k: 40, num_ctx: 2048 }
+      })
+    ).resolves.toEqual({
+      message: {
+        role: "assistant",
+        content: "",
+        toolCalls: [
+          {
+            type: "function",
+            function: {
+              index: 0,
+              name: "weather.get_weather",
+              arguments: {
+                locationQuery: "Beijing",
+                useIpLocation: false,
+                days: 3,
+                includeLifestyleAdvice: true
+              }
+            }
+          }
+        ]
+      }
+    });
+  });
 });

@@ -4,6 +4,7 @@ import type {
   ChatErrorEvent,
   ChatSendRequest,
   ChatSendResult,
+  ChatTraceEvent,
   ChatTokenEvent,
   Conversation,
   DocumentRecord,
@@ -43,6 +44,7 @@ const api = {
     send: (request: ChatSendRequest): Promise<ChatSendResult> => ipcRenderer.invoke("chat.send", request),
     stop: (requestId: string): Promise<void> => ipcRenderer.invoke("chat.stop", requestId),
     onToken: (callback: (event: ChatTokenEvent) => void) => on("chat.token", callback),
+    onTrace: (callback: (event: ChatTraceEvent) => void) => on("chat.trace", callback),
     onDone: (callback: (event: ChatDoneEvent) => void) => on("chat.done", callback),
     onError: (callback: (event: ChatErrorEvent) => void) => on("chat.error", callback)
   }
