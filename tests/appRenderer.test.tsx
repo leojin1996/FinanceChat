@@ -48,6 +48,9 @@ const rendererBridge = vi.hoisted(() => {
 
 vi.mock("@renderer/api", () => ({
   api: {
+    window: {
+      setTitle: async () => undefined
+    },
     settings: {
       get: async () => rendererBridge.state.settings,
       update: async (partial: Partial<Settings>) => {

@@ -53,7 +53,7 @@ export type I18nKey =
 
 const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
   "zh-CN": {
-    "app.name": "FinanceChat",
+    "app.name": "理财智能助手",
     "nav.onboarding": "欢迎",
     "nav.chat": "聊天",
     "nav.history": "历史",
@@ -70,7 +70,7 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "onboarding.subtitle": "连接本机 Ollama，使用 gemma4:e2b 对话，并用 bge-m3 建立长期记忆和本地知识库。",
     "onboarding.start": "开始使用",
     "chat.placeholder": "输入问题，或让知识库参与回答...",
-    "chat.emptyTitle": "FinanceChat",
+    "chat.emptyTitle": "理财智能助手",
     "chat.emptySubtitle": "私密智能，运行在你的本机硅片上。",
     "chat.guidedGreeting": "我是您的智能理财助手，专注 A 股市场。",
     "chat.guidedCapabilities": "我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。",
@@ -81,7 +81,7 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.stop": "停止",
     "chat.copy": "复制",
     "chat.retry": "重新生成",
-    "chat.assistantLabel": "FinanceChat",
+    "chat.assistantLabel": "理财智能助手",
     "history.title": "历史对话",
     "history.search": "搜索会话或消息",
     "history.empty": "还没有历史。发起一段对话后会出现在这里。",

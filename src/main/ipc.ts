@@ -1,4 +1,4 @@
-import { dialog, ipcMain } from "electron";
+import { BrowserWindow, dialog, ipcMain } from "electron";
 import type { AppStore } from "./services/appStore";
 import type { ChatService } from "./services/chatService";
 import type { KnowledgeService } from "./services/knowledgeService";
@@ -13,6 +13,18 @@ export interface IpcServices {
 }
 
 export const registerIpc = ({ store, ollama, knowledge, chat }: IpcServices): void => {
+  ipcMain.handle("window.setTitle", (event, title: unknown) => {
+    if (typeof title !== "string") {
+      return;
+    }
+    const trimmed = title.trim();
+    if (!trimmed || trimmed.length > 128) {
+      return;
+    }
+    const win = BrowserWindow.fromWebContents(event.sender);
+    win?.setTitle(trimmed);
+  });
+
   ipcMain.handle("settings.get", async () => store.getSettings());
   ipcMain.handle("settings.update", async (_event, settings: Partial<Settings>) => store.updateSettings(settings));
 

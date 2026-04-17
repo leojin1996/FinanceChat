@@ -6,6 +6,9 @@ const noopUnsubscribe = (): (() => void) => () => undefined;
 export const api: FinanceChatApi =
   window.financeChat ??
   ({
+    window: {
+      setTitle: async () => undefined
+    },
     settings: {
       get: async () => DEFAULT_SETTINGS,
       update: async (settings) => ({ ...DEFAULT_SETTINGS, ...settings })

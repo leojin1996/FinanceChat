@@ -20,6 +20,9 @@ const on = <T>(channel: string, callback: (event: T) => void): (() => void) => {
 };
 
 const api = {
+  window: {
+    setTitle: (title: string): Promise<void> => ipcRenderer.invoke("window.setTitle", title)
+  },
   settings: {
     get: (): Promise<Settings> => ipcRenderer.invoke("settings.get"),
     update: (settings: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke("settings.update", settings)

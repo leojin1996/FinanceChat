@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { renderAssistantMarkdown } from "./renderAssistantMarkdown";
-import { createTranslator } from "../../shared/i18n";
+import { createTranslator, translate } from "../../shared/i18n";
 import { DEFAULT_SETTINGS, normalizeSettings } from "../../shared/settings";
 import type {
   Conversation,
@@ -725,6 +725,12 @@ export default function App() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [pendingRequestId, setPendingRequestId] = useState<string | null>(null);
   const t = useMemo(() => createTranslator(settings.language), [settings.language]);
+
+  useEffect(() => {
+    const title = translate(settings.language, "app.name");
+    document.title = title;
+    void api.window.setTitle(title);
+  }, [settings.language]);
 
   const refresh = async () => {
     const [nextSettings, nextHealth, nextConversations, nextDocuments] = await Promise.all([

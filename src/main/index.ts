@@ -12,19 +12,20 @@ import { OllamaClient } from "./services/ollamaClient";
 import { WeatherToolsClient } from "./services/weatherToolsClient";
 import { WebSearchToolsClient } from "./services/webSearchToolsClient";
 import { createToolsRuntimeService } from "./services/toolsRuntimeService";
+import { translate } from "../shared/i18n";
 import { registerIpc } from "./ipc";
 
 let mainWindow: BrowserWindow | null = null;
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const toolsRuntime = createToolsRuntimeService(app);
 
-const createWindow = async (): Promise<void> => {
+const createWindow = async (windowTitle: string): Promise<void> => {
   mainWindow = new BrowserWindow({
     width: 1240,
     height: 860,
     minWidth: 980,
     minHeight: 720,
-    title: "FinanceChat",
+    title: windowTitle,
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 18, y: 18 },
     backgroundColor: "#f9f9fe",
@@ -84,11 +85,12 @@ app.whenReady().then(async () => {
   );
   registerIpc({ store, ollama, knowledge, chat });
 
-  await createWindow();
+  const initialSettings = await store.getSettings();
+  await createWindow(translate(initialSettings.language, "app.name"));
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      void createWindow();
+      void store.getSettings().then((s) => createWindow(translate(s.language, "app.name")));
     }
   });
 });
