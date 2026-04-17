@@ -187,6 +187,41 @@ class TestToolServerPost(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_web_search_route_returns_structured_json(self) -> None:
+        server = ToolServer(("127.0.0.1", 0), ToolRequestHandler)
+        server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        server_thread.start()
+        try:
+            host, port = server.server_address
+            body = json.dumps({"query": "Python asyncio", "topic": "general", "limit": 5}).encode("utf-8")
+            req = urllib.request.Request(
+                f"http://{host}:{port}/tools/web-search",
+                data=body,
+                method="POST",
+                headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
+            )
+            with patch("python_tools.server.run_web_search_tool") as run_web_search_tool:
+                run_web_search_tool.return_value = {
+                    "ok": True,
+                    "result": {
+                        "summary": "检索到 1 条结果。",
+                        "query": "Python asyncio",
+                        "topic": "general",
+                        "results": [
+                            {"title": "Docs", "url": "https://docs.python.org/3/library/asyncio.html", "content": "..."}
+                        ],
+                        "sourcesUsed": ["Tavily"],
+                        "notes": ["verify"],
+                    },
+                }
+                with urllib.request.urlopen(req) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+            self.assertTrue(payload["ok"])
+            self.assertEqual(payload["result"]["topic"], "general")
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ from python_tools.models import (
     FundamentalAnalyzerToolRequest,
     NewsAggregatorToolRequest,
     WeatherToolRequest,
+    WebSearchToolRequest,
     clamp_days,
     clamp_limit,
     err_response,
@@ -154,6 +155,34 @@ class TestNewsAggregatorToolRequest(unittest.TestCase):
         self.assertIsNone(NewsAggregatorToolRequest.from_json({"query": "贵州茅台", "scope": 1}))
         self.assertIsNone(NewsAggregatorToolRequest.from_json({"query": "贵州茅台", "days": 1.5}))
         self.assertIsNone(NewsAggregatorToolRequest.from_json({"query": "贵州茅台", "limit": "10"}))
+
+
+class TestWebSearchToolRequest(unittest.TestCase):
+    def test_defaults_trim_and_clamp(self) -> None:
+        req = WebSearchToolRequest.from_json(
+            {
+                "query": "  hello ",
+                "topic": "finance",
+                "limit": 99,
+            }
+        )
+        self.assertIsNotNone(req)
+        assert req is not None
+        self.assertEqual(req.query, "hello")
+        self.assertEqual(req.topic, "finance")
+        self.assertEqual(req.limit, 20)
+
+    def test_unknown_topic_falls_back_to_general(self) -> None:
+        req = WebSearchToolRequest.from_json({"query": "x", "topic": "news", "limit": 3})
+        self.assertIsNotNone(req)
+        assert req is not None
+        self.assertEqual(req.topic, "general")
+
+    def test_rejects_bad_types_and_empty_query(self) -> None:
+        self.assertIsNone(WebSearchToolRequest.from_json([]))
+        self.assertIsNone(WebSearchToolRequest.from_json({"query": ""}))
+        self.assertIsNone(WebSearchToolRequest.from_json({"query": "x", "topic": 1}))
+        self.assertIsNone(WebSearchToolRequest.from_json({"query": "x", "limit": "10"}))
 
 
 class TestErrResponse(unittest.TestCase):

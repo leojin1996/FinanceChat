@@ -9,6 +9,7 @@ import type {
   FundamentalAnalyzerToolArguments,
   NewsAggregatorToolArguments,
   RetrievedSource,
+  WebSearchToolArguments,
   WeatherToolArguments
 } from "@shared/types";
 
@@ -748,6 +749,100 @@ describe("ChatService", () => {
     expect(callFundamentalAnalyzer).not.toHaveBeenCalled();
     expect(streamChat).not.toHaveBeenCalled();
     expect(result.assistantMessage.content).toBe("贵州茅台近三天消息面偏中性，关注批价变化。");
+  });
+
+  it("runs a native tool loop with web search and returns the post-tool model answer", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "web_search.search",
+                arguments: {
+                  query: "Python 3.13 release date",
+                  topic: "general",
+                  limit: 5
+                } satisfies WebSearchToolArguments
+              }
+            }
+          ]
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "Python 3.13 was released in October 2024 (verify at python.org)."
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn();
+    const callNewsAggregator = vi.fn();
+    const callWebSearch = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "检索到若干网页摘要。",
+        query: "Python 3.13 release date",
+        topic: "general" as const,
+        results: [
+          {
+            title: "What's New",
+            url: "https://docs.python.org/3/whatsnew/3.13.html",
+            content: "Released October 7, 2024."
+          }
+        ],
+        sourcesUsed: ["Tavily"],
+        notes: []
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer },
+      { callNewsAggregator },
+      { callWebSearch }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-web-search",
+      content: "When was Python 3.13 released? Search the web.",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callWebSearch).toHaveBeenCalledWith(
+      {
+        query: "Python 3.13 release date",
+        topic: "general",
+        limit: 5
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callNewsAggregator).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("Python 3.13 was released in October 2024 (verify at python.org).");
   });
 
   it("uses the native tool loop for non-weather prompts and still indexes memory when no tool is needed", async () => {

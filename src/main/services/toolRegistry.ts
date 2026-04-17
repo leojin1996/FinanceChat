@@ -12,6 +12,9 @@ import type {
   NewsAggregatorScope,
   NewsAggregatorToolArguments,
   NewsAggregatorToolResponse,
+  WebSearchToolArguments,
+  WebSearchToolResponse,
+  WebSearchTopic,
   WeatherToolArguments,
   WeatherToolResponse
 } from "../../shared/types";
@@ -60,12 +63,16 @@ export interface ToolRegistryDependencies {
       signal?: AbortSignal
     ): Promise<NewsAggregatorToolResponse>;
   };
+  webSearch?: {
+    callWebSearch(args: WebSearchToolArguments, signal?: AbortSignal): Promise<WebSearchToolResponse>;
+  };
 }
 
 const WEATHER_TOOL_NAME = "weather.get_weather";
 const AKSHARE_TOOL_NAME = "akshare.query_market_data";
 const FUNDAMENTAL_ANALYZER_TOOL_NAME = "fundamental_analyzer.analyze_company";
 const NEWS_AGGREGATOR_TOOL_NAME = "news_aggregator.aggregate_news";
+const WEB_SEARCH_TOOL_NAME = "web_search.search";
 const DEFAULT_AKSHARE_ARGS: AkshareToolArguments = {
   market: "stock",
   action: "quote",
@@ -86,6 +93,11 @@ const DEFAULT_NEWS_AGGREGATOR_ARGS: NewsAggregatorToolArguments = {
   scope: "topic",
   days: 7,
   limit: 10
+};
+const DEFAULT_WEB_SEARCH_ARGS: WebSearchToolArguments = {
+  query: "",
+  topic: "general",
+  limit: 8
 };
 const AKSHARE_ACTIONS_BY_MARKET: Record<AkshareMarket, AkshareAction[]> = {
   stock: [
@@ -113,6 +125,7 @@ const AKSHARE_ADJUSTS = new Set<AkshareAdjust>(["none", "qfq", "hfq"]);
 const AKSHARE_REPORT_TYPES = new Set<AkshareReportType>(["balance_sheet", "income_statement", "cash_flow"]);
 const FUNDAMENTAL_ANALYZER_MARKETS = new Set<FundamentalAnalyzerMarket>(["cn_stock", "hk_stock", "us_stock"]);
 const NEWS_AGGREGATOR_SCOPES = new Set<NewsAggregatorScope>(["stock", "sector", "market", "topic"]);
+const WEB_SEARCH_TOPICS = new Set<WebSearchTopic>(["general", "finance"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -136,6 +149,12 @@ const clampNewsDays = (value: unknown): number => {
 const clampNewsLimit = (value: unknown): number => {
   const parsed =
     typeof value === "number" && Number.isFinite(value) ? Math.round(value) : DEFAULT_NEWS_AGGREGATOR_ARGS.limit;
+  return Math.min(20, Math.max(1, parsed));
+};
+
+const clampWebLimit = (value: unknown): number => {
+  const parsed =
+    typeof value === "number" && Number.isFinite(value) ? Math.round(value) : DEFAULT_WEB_SEARCH_ARGS.limit;
   return Math.min(20, Math.max(1, parsed));
 };
 
@@ -247,6 +266,23 @@ const normalizeNewsAggregatorArgs = (rawArgs: unknown): NewsAggregatorToolArgume
   };
 };
 
+const normalizeWebSearchArgs = (rawArgs: unknown): WebSearchToolArguments => {
+  if (!isRecord(rawArgs)) {
+    return DEFAULT_WEB_SEARCH_ARGS;
+  }
+
+  const topic =
+    typeof rawArgs.topic === "string" && WEB_SEARCH_TOPICS.has(rawArgs.topic as WebSearchTopic)
+      ? (rawArgs.topic as WebSearchTopic)
+      : DEFAULT_WEB_SEARCH_ARGS.topic;
+
+  return {
+    query: typeof rawArgs.query === "string" ? rawArgs.query.trim() : "",
+    topic,
+    limit: clampWebLimit(rawArgs.limit)
+  };
+};
+
 const summarizeWeatherResult = (result: WeatherToolResponse): string => {
   if (!result.ok) {
     return `Weather lookup failed: ${result.error.code}`;
@@ -276,6 +312,14 @@ const summarizeFundamentalAnalyzerResult = (result: FundamentalAnalyzerToolRespo
 const summarizeNewsAggregatorResult = (result: NewsAggregatorToolResponse): string => {
   if (!result.ok) {
     return `News aggregator failed: ${result.error.code}`;
+  }
+
+  return result.result.summary;
+};
+
+const summarizeWebSearchResult = (result: WebSearchToolResponse): string => {
+  if (!result.ok) {
+    return `Web search failed: ${result.error.code}`;
   }
 
   return result.result.summary;
@@ -425,6 +469,35 @@ export const createToolRegistry = (deps: ToolRegistryDependencies): ToolRegistry
       }
     }
   };
+  const webSearchDefinition: OllamaFunctionToolDefinition = {
+    type: "function",
+    function: {
+      name: WEB_SEARCH_TOOL_NAME,
+      description:
+        "Search the public web for facts, definitions, documentation, or general current information. Prefer the specialized financial news tool (news_aggregator) for stock/sector/market sentiment and event narratives.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: {
+            type: "string",
+            description: "Search query in natural language."
+          },
+          topic: {
+            type: "string",
+            enum: Array.from(WEB_SEARCH_TOPICS),
+            description: "Use 'finance' for markets/companies/policy-oriented web context; 'general' otherwise."
+          },
+          limit: {
+            type: "integer",
+            minimum: 1,
+            maximum: 20,
+            description: "Maximum number of search results to return."
+          }
+        },
+        required: ["query", "topic", "limit"]
+      }
+    }
+  };
 
   return {
     listDefinitions: () => {
@@ -440,6 +513,9 @@ export const createToolRegistry = (deps: ToolRegistryDependencies): ToolRegistry
       }
       if (deps.newsAggregator) {
         definitions.push(newsAggregatorDefinition);
+      }
+      if (deps.webSearch) {
+        definitions.push(webSearchDefinition);
       }
       return definitions;
     },
@@ -485,6 +561,17 @@ export const createToolRegistry = (deps: ToolRegistryDependencies): ToolRegistry
           args,
           result,
           summary: summarizeNewsAggregatorResult(result)
+        };
+      }
+
+      if (name === WEB_SEARCH_TOOL_NAME && deps.webSearch) {
+        const args = normalizeWebSearchArgs(rawArgs);
+        const result = await deps.webSearch.callWebSearch(args, signal);
+        return {
+          toolName: WEB_SEARCH_TOOL_NAME,
+          args,
+          result,
+          summary: summarizeWebSearchResult(result)
         };
       }
 

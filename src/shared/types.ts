@@ -330,6 +330,39 @@ export type NewsAggregatorToolResponse =
   | { ok: true; result: NewsAggregatorToolResult }
   | { ok: false; error: NewsAggregatorToolError };
 
+export type WebSearchTopic = "general" | "finance";
+
+export interface WebSearchToolArguments {
+  query: string;
+  topic: WebSearchTopic;
+  limit: number;
+}
+
+export interface WebSearchResultItem {
+  title: string;
+  url: string;
+  content: string;
+}
+
+export interface WebSearchToolResult {
+  summary: string;
+  query: string;
+  topic: WebSearchTopic;
+  results: WebSearchResultItem[];
+  sourcesUsed: string[];
+  notes?: string[];
+}
+
+export interface WebSearchToolError {
+  code: string;
+  message: string;
+  details?: Record<string, unknown>;
+}
+
+export type WebSearchToolResponse =
+  | { ok: true; result: WebSearchToolResult }
+  | { ok: false; error: WebSearchToolError };
+
 export interface ChatSendRequest {
   requestId: string;
   conversationId?: string;

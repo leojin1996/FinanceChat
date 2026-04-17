@@ -252,7 +252,7 @@ describe("App renderer", () => {
       });
     });
 
-    expect(await screen.findByText("Tool Trace")).toBeInTheDocument();
+    expect(await screen.findByText("工具调用")).toBeInTheDocument();
     expect(screen.getAllByText(/weather.get_weather/).length).toBeGreaterThan(0);
     expect(screen.getByText(/"locationQuery":"Beijing"/)).toBeInTheDocument();
     expect(screen.getByText(/Beijing: 15.1C/)).toBeInTheDocument();

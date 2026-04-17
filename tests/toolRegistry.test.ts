@@ -363,4 +363,63 @@ describe("toolRegistry", () => {
     );
     expect(result.summary).toContain("贵州茅台");
   });
+
+  it("exposes web search as an Ollama function tool definition", () => {
+    const registry = createToolRegistry({
+      webSearch: {
+        callWebSearch: vi.fn()
+      }
+    });
+
+    expect(registry.listDefinitions()).toContainEqual({
+      type: "function",
+      function: {
+        name: "web_search.search",
+        description: expect.stringContaining("web"),
+        parameters: expect.objectContaining({
+          type: "object",
+          required: ["query", "topic", "limit"]
+        })
+      }
+    });
+  });
+
+  it("normalizes and executes web search tool arguments", async () => {
+    const callWebSearch = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "「x」检索到 1 条结果。",
+        query: "x",
+        topic: "general" as const,
+        results: [{ title: "T", url: "https://example.com", content: "c" }],
+        sourcesUsed: ["Tavily"],
+        notes: []
+      }
+    }));
+    const registry = createToolRegistry({
+      webSearch: {
+        callWebSearch
+      }
+    });
+
+    const result = await registry.execute(
+      "web_search.search",
+      {
+        query: "  hello ",
+        topic: "finance",
+        limit: 99
+      },
+      new AbortController().signal
+    );
+
+    expect(callWebSearch).toHaveBeenCalledWith(
+      {
+        query: "hello",
+        topic: "finance",
+        limit: 20
+      },
+      expect.any(AbortSignal)
+    );
+    expect(result.summary).toContain("检索");
+  });
 });

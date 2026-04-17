@@ -67,7 +67,7 @@ npm run smoke:fundamental
 
 ### News Aggregator provider setup
 
-The news aggregator uses Tavily news search in v1.
+The news aggregator uses Tavily news search in v1. The **web search** tool also uses Tavily (`topic: general` or `finance`) and shares the same `TAVILY_API_KEY`.
 
 - Set `TAVILY_API_KEY` before starting the Python sidecar:
 
@@ -76,6 +76,23 @@ export TAVILY_API_KEY="your_real_tavily_key"
 python3 python_tools/main.py --host 127.0.0.1 --port 8765
 npm run smoke:news
 npm run smoke:news:live
+```
+
+**Tavily-only smoke tests** (sidecar must already be running with `TAVILY_API_KEY`):
+
+| Script | What it checks |
+| --- | --- |
+| `npm run smoke:web-search` | `POST /tools/web-search` once (default `topic=general`) |
+| `npm run smoke:web-search:live` | Same, but requires `{ ok: true }` and at least one result |
+| `npm run smoke:tavily` | **Full battery**: news aggregator + web search `general` + web search `finance` |
+| `npm run smoke:tavily:live` | Same three calls, strict success and non-empty results |
+
+Example:
+
+```bash
+export TAVILY_API_KEY="your_real_tavily_key"
+python3 python_tools/main.py --host 127.0.0.1 --port 8765 &
+npm run smoke:tavily:live
 ```
 
 - Do not commit real API keys. The sidecar reads both `TAVILY_API_KEY` and `TUSHARE_TOKEN` from the process environment.
@@ -89,7 +106,7 @@ Run all Python sidecar tools against real upstream providers:
 npm run test:tools:e2e
 ```
 
-This starts a local sidecar, then validates `/tools/weather`, `/tools/akshare`, `/tools/fundamental-analyzer`, and `/tools/news-aggregator`.
+This starts a local sidecar, then validates `/tools/weather`, `/tools/akshare`, `/tools/fundamental-analyzer`, `/tools/news-aggregator`, and `/tools/web-search`.
 
 - Strict mode is the default and requires every tool to return `{ ok: true }`.
 - Use diagnostic mode to run the whole flow and print which providers are unavailable without failing early:

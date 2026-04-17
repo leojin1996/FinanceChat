@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
@@ -75,12 +75,12 @@ const starterPromptsByLanguage: Record<Language, string[]> = {
 
 const getStarterPrompts = (language: Language) => starterPromptsByLanguage[language] ?? starterPromptsByLanguage["en-US"];
 
-function StatusPill({ health, settings }: { health: OllamaHealth; settings: Settings }) {
+function StatusPill({ health, settings, t }: { health: OllamaHealth; settings: Settings; t: (key: string) => string }) {
   const ready = health.running && health.chatModelAvailable && health.embeddingModelAvailable;
   return (
     <div className={`status-pill ${ready ? "status-pill-ready" : "status-pill-warn"}`}>
       <span className="status-dot" />
-      <span>{ready ? "LOCAL ENGINE READY" : "OLLAMA CHECK REQUIRED"}</span>
+      <span>{ready ? t("status.localReady") : t("status.pillWarn")}</span>
       <strong>{settings.chatModel}</strong>
     </div>
   );
@@ -106,10 +106,12 @@ function Sidebar({
   return (
     <aside className="sidebar">
       <div className="brand-lockup">
-        <div className="brand-mark">F</div>
+        <div className="brand-mark" aria-hidden>
+          <MessageSquare size={22} strokeWidth={2.25} />
+        </div>
         <div>
-          <h1>FinanceChat</h1>
-          <p>LOCAL AI</p>
+          <h1>{t("app.name")}</h1>
+          <p>{t("app.tagline")}</p>
         </div>
       </div>
       <button className="primary-button new-chat-button" onClick={onNewChat}>
@@ -133,7 +135,7 @@ function Sidebar({
       </nav>
       <div className="privacy-note">
         <ShieldCheck size={18} />
-        <span>Ollama localhost only</span>
+        <span>{t("sidebar.privacyNote")}</span>
       </div>
     </aside>
   );
@@ -153,7 +155,7 @@ function OnboardingPage({
   return (
     <main className="onboarding-shell">
       <section className="onboarding-copy">
-        <StatusPill health={health} settings={settings} />
+        <StatusPill health={health} settings={settings} t={t} />
         <h2>{t("onboarding.title")}</h2>
         <p>{t("onboarding.subtitle")}</p>
         <div className="onboarding-actions">
@@ -200,14 +202,14 @@ function Sources({ message, t }: { message: Message; t: (key: string) => string 
   );
 }
 
-function ToolTrace({ entries }: { entries: ToolTraceEntry[] }) {
+function ToolTrace({ entries, t }: { entries: ToolTraceEntry[]; t: (key: string) => string }) {
   if (!entries.length) {
     return null;
   }
 
   return (
     <div className="tool-trace">
-      <div className="tool-trace-header">Tool Trace</div>
+      <div className="tool-trace-header">{t("chat.toolTrace")}</div>
       {entries.map((entry) => (
         <div key={entry.id} className={`tool-trace-entry tool-trace-${entry.step}`}>
           <div className="tool-trace-meta">
@@ -224,7 +226,15 @@ function ToolTrace({ entries }: { entries: ToolTraceEntry[] }) {
   );
 }
 
-export function MessageBlock({ message, t }: { message: Message; t: (key: string) => string }) {
+export function MessageBlock({
+  message,
+  t,
+  showTypingIndicator
+}: {
+  message: Message;
+  t: (key: string) => string;
+  showTypingIndicator?: boolean;
+}) {
   if (message.role === "user") {
     return (
       <article className="message-row user-row">
@@ -237,11 +247,11 @@ export function MessageBlock({ message, t }: { message: Message; t: (key: string
   }
 
   return (
-    <article className="message-row assistant-row">
-      <div className="assistant-label">
-        <span>LUMINOUS AI</span>
-        <time>{formatTime(message.createdAt)}</time>
-      </div>
+      <article className="message-row assistant-row">
+        <div className="assistant-label">
+          <span className="assistant-name">{t("chat.assistantLabel")}</span>
+          <time>{formatTime(message.createdAt)}</time>
+        </div>
       <div className="assistant-message">
         {message.thinking ? (
           <div className="assistant-thinking">
@@ -251,16 +261,24 @@ export function MessageBlock({ message, t }: { message: Message; t: (key: string
         {message.content ? (
           <div className="assistant-markdown">{renderAssistantMarkdown(message.content)}</div>
         ) : !message.thinking ? (
-          <p>...</p>
+          message.toolTrace?.length ? null : showTypingIndicator ? (
+            <div className="typing-indicator" role="status" aria-live="polite" aria-busy="true">
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+            </div>
+          ) : (
+            <p className="assistant-placeholder">…</p>
+          )
         ) : null}
-        <ToolTrace entries={message.toolTrace ?? []} />
+        <ToolTrace entries={message.toolTrace ?? []} t={t} />
         <Sources message={message} t={t} />
         <div className="message-actions">
-          <button onClick={() => navigator.clipboard.writeText(message.content)}>
+          <button type="button" onClick={() => navigator.clipboard.writeText(message.content)}>
             <Copy size={14} />
             {t("chat.copy")}
           </button>
-          <button>
+          <button type="button" disabled title={t("chat.retrySoon")}>
             <RotateCcw size={14} />
             {t("chat.retry")}
           </button>
@@ -287,7 +305,7 @@ function GuidedEmptyChat({
     <div className="guided-empty-chat">
       <article className="message-row assistant-row">
         <div className="assistant-label">
-          <span>LUMINOUS AI</span>
+          <span className="assistant-name">{t("chat.assistantLabel")}</span>
         </div>
         <div className="assistant-message guided-empty-card">
           <p className="guided-empty-greeting">{t("chat.guidedGreeting")}</p>
@@ -328,9 +346,45 @@ function ChatPage({
   isSending: boolean;
 }) {
   const [input, setInput] = useState("");
+  const streamRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
+  const lastAssistantId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].role === "assistant") {
+        return messages[i].id;
+      }
+    }
+    return undefined;
+  }, [messages]);
+
+  const adjustTextareaHeight = () => {
+    const el = textareaRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  };
+
+  useEffect(() => {
+    adjustTextareaHeight();
+  }, [input]);
+
+  useEffect(() => {
+    const el = streamRef.current;
+    if (!el) {
+      return;
+    }
+    const top = el.scrollHeight;
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top, behavior: "smooth" });
+    } else {
+      el.scrollTop = top;
+    }
+  }, [messages]);
+
+  const sendCurrent = () => {
     if (!input.trim() || isSending) {
       return;
     }
@@ -338,47 +392,78 @@ function ChatPage({
     setInput("");
   };
 
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    sendCurrent();
+  };
+
   return (
     <main className="page chat-page">
-      <header className="page-header">
+      <header className="page-header chat-page-header">
         <div>
-          <StatusPill health={health} settings={settings} />
+          <StatusPill health={health} settings={settings} t={t} />
           <h2>{currentConversation?.title ?? t("chat.emptyTitle")}</h2>
-          <p>{currentConversation ? formatTime(currentConversation.updatedAt) : t("chat.emptySubtitle")}</p>
+          <p className="chat-subtitle">
+            {currentConversation ? formatTime(currentConversation.updatedAt) : t("chat.emptySubtitle")}
+          </p>
         </div>
-        <button className="secondary-button" onClick={onImport}>
+        <button type="button" className="secondary-button chat-import-btn" onClick={onImport}>
           <FilePlus2 size={16} />
           {t("settings.import")}
         </button>
       </header>
 
-      <section className="chat-stream">
-        {messages.length === 0 ? (
-          <GuidedEmptyChat
-            t={t}
-            language={settings.language}
-            onSelectPrompt={onSend}
-            isSending={isSending}
-          />
-        ) : (
-          messages.map((message) => <MessageBlock key={message.id} message={message} t={t} />)
-        )}
-      </section>
+      <div className="chat-column">
+        <section ref={streamRef} className="chat-stream">
+          {messages.length === 0 ? (
+            <GuidedEmptyChat
+              t={t}
+              language={settings.language}
+              onSelectPrompt={onSend}
+              isSending={isSending}
+            />
+          ) : (
+            messages.map((message) => (
+              <MessageBlock
+                key={message.id}
+                message={message}
+                t={t}
+                showTypingIndicator={
+                  isSending &&
+                  message.role === "assistant" &&
+                  message.id === lastAssistantId &&
+                  !message.content &&
+                  !message.thinking &&
+                  !(message.toolTrace?.length)
+                }
+              />
+            ))
+          )}
+        </section>
 
-      <form className="composer" onSubmit={submit}>
+        <form className="composer" onSubmit={submit}>
         <div className="composer-toggles">
           <span className={settings.memoryEnabled ? "toggle-on" : ""}>{t("chat.memory")}</span>
           <span className={settings.knowledgeEnabled ? "toggle-on" : ""}>{t("chat.knowledge")}</span>
+          <span className="composer-hint">{t("chat.composerHint")}</span>
         </div>
         <div className="composer-row">
           <button type="button" className="icon-button" onClick={onImport} aria-label={t("settings.import")}>
             <FilePlus2 size={18} />
           </button>
           <textarea
+            ref={textareaRef}
             value={input}
             rows={1}
             onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                sendCurrent();
+              }
+            }}
             placeholder={t("chat.placeholder")}
+            aria-label={t("chat.placeholder")}
           />
           {isSending ? (
             <button type="button" className="send-button stop" onClick={onStop} aria-label={t("chat.stop")}>
@@ -391,6 +476,7 @@ function ChatPage({
           )}
         </div>
       </form>
+      </div>
     </main>
   );
 }
@@ -490,7 +576,7 @@ function SettingsPage({
           <h2>{t("settings.title")}</h2>
           <p>{health.running ? health.models.join(" / ") : t("settings.ollamaHelp")}</p>
         </div>
-        <StatusPill health={health} settings={settings} />
+        <StatusPill health={health} settings={settings} t={t} />
       </header>
 
       <section className="settings-grid">

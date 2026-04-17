@@ -16,6 +16,8 @@ import type {
   FundamentalAnalyzerToolResponse,
   NewsAggregatorToolArguments,
   NewsAggregatorToolResponse,
+  WebSearchToolArguments,
+  WebSearchToolResponse,
   ChatDoneEvent,
   ChatErrorEvent,
   ChatSendRequest,
@@ -79,6 +81,10 @@ export interface ChatNewsAggregatorToolsClient {
   ): Promise<NewsAggregatorToolResponse>;
 }
 
+export interface ChatWebSearchToolsClient {
+  callWebSearch(argumentsInput: WebSearchToolArguments, signal?: AbortSignal): Promise<WebSearchToolResponse>;
+}
+
 const nowIso = (): string => new Date().toISOString();
 const isAbortError = (error: unknown): boolean =>
   (error instanceof Error && error.name === "AbortError") ||
@@ -128,7 +134,8 @@ export class ChatService {
     weatherToolsClient?: ChatWeatherToolsClient,
     akshareToolsClient?: ChatAkshareToolsClient,
     fundamentalAnalyzerToolsClient?: ChatFundamentalAnalyzerToolsClient,
-    newsAggregatorToolsClient?: ChatNewsAggregatorToolsClient
+    newsAggregatorToolsClient?: ChatNewsAggregatorToolsClient,
+    webSearchToolsClient?: ChatWebSearchToolsClient
   ) {
     this.store = store;
     this.streamClient = streamClient;
@@ -141,12 +148,17 @@ export class ChatService {
     this.fundamentalAnalyzerToolsClient = fundamentalAnalyzerToolsClient;
     this.newsAggregatorToolsClient = newsAggregatorToolsClient;
     this.toolRegistry =
-      weatherToolsClient || akshareToolsClient || fundamentalAnalyzerToolsClient || newsAggregatorToolsClient
+      weatherToolsClient ||
+      akshareToolsClient ||
+      fundamentalAnalyzerToolsClient ||
+      newsAggregatorToolsClient ||
+      webSearchToolsClient
         ? createToolRegistry({
             weather: weatherToolsClient,
             akshare: akshareToolsClient,
             fundamentalAnalyzer: fundamentalAnalyzerToolsClient,
-            newsAggregator: newsAggregatorToolsClient
+            newsAggregator: newsAggregatorToolsClient,
+            webSearch: webSearchToolsClient
           })
         : null;
   }

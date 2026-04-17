@@ -7,6 +7,7 @@
  * - /tools/akshare
  * - /tools/fundamental-analyzer
  * - /tools/news-aggregator
+ * - /tools/web-search
  *
  * Env:
  *   TOOLS_LIVE_E2E_STRICT - default "1"; if "1", all tools must return { ok: true }
@@ -18,6 +19,7 @@
  *   AKSHARE_E2E_QUERY - default 贵州茅台
  *   FUNDAMENTAL_E2E_QUERY - default 贵州茅台
  *   NEWS_E2E_QUERY - default 贵州茅台
+ *   WEB_SEARCH_E2E_QUERY - default Python asyncio documentation
  */
 
 import { spawn } from "node:child_process";
@@ -35,6 +37,7 @@ const weatherCity = process.env.WEATHER_E2E_CITY?.trim() || "北京";
 const marketQuery = process.env.AKSHARE_E2E_QUERY?.trim() || "贵州茅台";
 const fundamentalQuery = process.env.FUNDAMENTAL_E2E_QUERY?.trim() || marketQuery;
 const newsQuery = process.env.NEWS_E2E_QUERY?.trim() || marketQuery;
+const webSearchQuery = process.env.WEB_SEARCH_E2E_QUERY?.trim() || "Python asyncio documentation";
 
 function clampInt(raw, fallback, min, max) {
   const parsed = Number.parseInt(String(raw ?? ""), 10);
@@ -160,6 +163,10 @@ function summarizeResult(name, result) {
   if (name === "akshare") {
     return `${result?.resolvedQuery ?? "unknown"} rows=${result?.rowCount ?? "n/a"}`;
   }
+  if (name === "web") {
+    const n = Array.isArray(result?.results) ? result.results.length : 0;
+    return `${result?.query ?? "unknown"} results=${n}`;
+  }
   return "ok";
 }
 
@@ -192,6 +199,13 @@ function validateNews(payload) {
   assert(payload.result?.sourcesUsed?.includes("Tavily"), "news missing Tavily source marker");
 }
 
+function validateWebSearch(payload) {
+  assert(payload.ok === true, `web search failed: ${JSON.stringify(payload.error)}`);
+  assert(typeof payload.result?.summary === "string", "web search missing summary");
+  assert(Array.isArray(payload.result?.results), "web search missing results array");
+  assert(payload.result?.sourcesUsed?.includes("Tavily"), "web search missing Tavily source marker");
+}
+
 function validateIfStrict(name, payload) {
   try {
     if (name === "weather") {
@@ -202,6 +216,8 @@ function validateIfStrict(name, payload) {
       validateFundamental(payload);
     } else if (name === "news") {
       validateNews(payload);
+    } else if (name === "web") {
+      validateWebSearch(payload);
     }
     return null;
   } catch (error) {
@@ -268,6 +284,14 @@ async function run() {
     });
     summaries.push(okSummary("news", news));
     validationFailures.push(["news", validateIfStrict("news", news)]);
+
+    const webSearch = await postJson("/tools/web-search", {
+      query: webSearchQuery,
+      topic: "general",
+      limit: 5
+    });
+    summaries.push(okSummary("web", webSearch));
+    validationFailures.push(["web", validateIfStrict("web", webSearch)]);
 
     console.info("[e2e] summaries:");
     for (const item of summaries) {

@@ -8,6 +8,12 @@ export type I18nKey =
   | "nav.settings"
   | "status.localReady"
   | "status.localOffline"
+  | "status.pillWarn"
+  | "app.tagline"
+  | "sidebar.privacyNote"
+  | "chat.toolTrace"
+  | "chat.retrySoon"
+  | "chat.composerHint"
   | "onboarding.title"
   | "onboarding.subtitle"
   | "onboarding.start"
@@ -23,6 +29,7 @@ export type I18nKey =
   | "chat.stop"
   | "chat.copy"
   | "chat.retry"
+  | "chat.assistantLabel"
   | "history.title"
   | "history.search"
   | "history.empty"
@@ -53,11 +60,17 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "nav.settings": "设置",
     "status.localReady": "本地引擎就绪",
     "status.localOffline": "本地引擎未连接",
+    "status.pillWarn": "请检查 Ollama 连接",
+    "app.tagline": "本地 AI",
+    "sidebar.privacyNote": "仅连接本机 Ollama",
+    "chat.toolTrace": "工具调用",
+    "chat.retrySoon": "将随会话重新生成接口开放后启用",
+    "chat.composerHint": "Enter 发送 · Shift+Enter 换行",
     "onboarding.title": "把私密智能留在你的 Mac 上",
     "onboarding.subtitle": "连接本机 Ollama，使用 gemma4:e2b 对话，并用 bge-m3 建立长期记忆和本地知识库。",
     "onboarding.start": "开始使用",
     "chat.placeholder": "输入问题，或让知识库参与回答...",
-    "chat.emptyTitle": "Luminous Local",
+    "chat.emptyTitle": "FinanceChat",
     "chat.emptySubtitle": "私密智能，运行在你的本机硅片上。",
     "chat.guidedGreeting": "我是您的智能理财助手，专注 A 股市场。",
     "chat.guidedCapabilities": "我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。",
@@ -68,6 +81,7 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.stop": "停止",
     "chat.copy": "复制",
     "chat.retry": "重新生成",
+    "chat.assistantLabel": "FinanceChat",
     "history.title": "历史对话",
     "history.search": "搜索会话或消息",
     "history.empty": "还没有历史。发起一段对话后会出现在这里。",
@@ -94,13 +108,19 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "nav.chat": "Chat",
     "nav.history": "History",
     "nav.settings": "Settings",
-    "status.localReady": "Local Engine Ready",
-    "status.localOffline": "Local Engine Offline",
+    "status.localReady": "Local engine ready",
+    "status.localOffline": "Local engine offline",
+    "status.pillWarn": "Check Ollama connection",
+    "app.tagline": "Local AI",
+    "sidebar.privacyNote": "Ollama on localhost only",
+    "chat.toolTrace": "Tool trace",
+    "chat.retrySoon": "Available when regenerate is supported",
+    "chat.composerHint": "Enter to send · Shift+Enter for newline",
     "onboarding.title": "Keep private intelligence on your Mac",
     "onboarding.subtitle": "Connect local Ollama, chat with gemma4:e2b, and build memory plus a local knowledge base with bge-m3.",
     "onboarding.start": "Start",
     "chat.placeholder": "Ask anything, or let the knowledge base join...",
-    "chat.emptyTitle": "Luminous Local",
+    "chat.emptyTitle": "FinanceChat",
     "chat.emptySubtitle": "Private intelligence, running natively on your silicon.",
     "chat.guidedGreeting": "Hello, I'm the FinanceHub investment assistant, focused on the A-share market.",
     "chat.guidedCapabilities": "I can help you review stocks, analyze fundamentals and financials, track market and news signals, and organize investment ideas around your goals.",
@@ -111,6 +131,7 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.stop": "Stop",
     "chat.copy": "Copy",
     "chat.retry": "Regenerate",
+    "chat.assistantLabel": "FinanceChat",
     "history.title": "Conversation History",
     "history.search": "Search conversations or messages",
     "history.empty": "No history yet. Start a chat and it will appear here.",

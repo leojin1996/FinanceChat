@@ -10,6 +10,7 @@ import { KnowledgeService } from "./services/knowledgeService";
 import { NewsAggregatorToolsClient } from "./services/newsAggregatorToolsClient";
 import { OllamaClient } from "./services/ollamaClient";
 import { WeatherToolsClient } from "./services/weatherToolsClient";
+import { WebSearchToolsClient } from "./services/webSearchToolsClient";
 import { createToolsRuntimeService } from "./services/toolsRuntimeService";
 import { registerIpc } from "./ipc";
 
@@ -66,6 +67,9 @@ app.whenReady().then(async () => {
   const newsAggregatorTools = toolsRuntime.baseUrl
     ? new NewsAggregatorToolsClient({ baseUrl: toolsRuntime.baseUrl })
     : undefined;
+  const webSearchTools = toolsRuntime.baseUrl
+    ? new WebSearchToolsClient({ baseUrl: toolsRuntime.baseUrl })
+    : undefined;
   const knowledge = new KnowledgeService(store, ollama);
   const chat = new ChatService(
     store,
@@ -75,7 +79,8 @@ app.whenReady().then(async () => {
     weatherTools,
     akshareTools,
     fundamentalAnalyzerTools,
-    newsAggregatorTools
+    newsAggregatorTools,
+    webSearchTools
   );
   registerIpc({ store, ollama, knowledge, chat });
 

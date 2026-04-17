@@ -21,7 +21,11 @@
     "smoke:akshare": "node scripts/akshare-sidecar-smoke.mjs",
     "smoke:fundamental": "node scripts/fundamental-analyzer-sidecar-smoke.mjs",
     "smoke:news": "node scripts/news-aggregator-sidecar-smoke.mjs",
-    "smoke:news:live": "env NEWS_SMOKE_STRICT_OK=1 node scripts/news-aggregator-sidecar-smoke.mjs"
+    "smoke:news:live": "env NEWS_SMOKE_STRICT_OK=1 node scripts/news-aggregator-sidecar-smoke.mjs",
+    "smoke:web-search": "node scripts/web-search-sidecar-smoke.mjs",
+    "smoke:web-search:live": "env WEB_SEARCH_SMOKE_STRICT_OK=1 node scripts/web-search-sidecar-smoke.mjs",
+    "smoke:tavily": "node scripts/tavily-sidecar-smoke.mjs",
+    "smoke:tavily:live": "env TAVILY_SMOKE_STRICT_OK=1 node scripts/tavily-sidecar-smoke.mjs"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.1",

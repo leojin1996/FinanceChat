@@ -219,6 +219,38 @@ class NewsAggregatorToolErrResponse(TypedDict):
 NewsAggregatorToolResponsePayload = NewsAggregatorToolOkResponse | NewsAggregatorToolErrResponse
 
 
+class WebSearchToolErrorPayload(ToolErrorPayload):
+    pass
+
+
+class WebSearchResultItemPayload(TypedDict, total=False):
+    title: str
+    url: str
+    content: str
+
+
+class WebSearchToolResultPayload(TypedDict, total=False):
+    summary: str
+    query: str
+    topic: str
+    results: list[WebSearchResultItemPayload]
+    sourcesUsed: list[str]
+    notes: list[str]
+
+
+class WebSearchToolOkResponse(TypedDict):
+    ok: Literal[True]
+    result: WebSearchToolResultPayload
+
+
+class WebSearchToolErrResponse(TypedDict):
+    ok: Literal[False]
+    error: WebSearchToolErrorPayload
+
+
+WebSearchToolResponsePayload = WebSearchToolOkResponse | WebSearchToolErrResponse
+
+
 @dataclass
 class WeatherToolRequest:
     locationQuery: str = ""
@@ -370,6 +402,35 @@ class NewsAggregatorToolRequest:
         )
 
 
+@dataclass
+class WebSearchToolRequest:
+    query: str = ""
+    topic: str = "general"
+    limit: int = 8
+
+    @staticmethod
+    def from_json(data: Any) -> WebSearchToolRequest | None:
+        if not isinstance(data, dict):
+            return None
+        query = data.get("query", "")
+        topic = data.get("topic", "general")
+        limit_raw = data.get("limit", 8)
+        if not isinstance(query, str) or not query.strip():
+            return None
+        if not isinstance(topic, str):
+            return None
+        if isinstance(limit_raw, bool) or not isinstance(limit_raw, int):
+            return None
+        normalized_topic = topic.strip() or "general"
+        if normalized_topic not in {"general", "finance"}:
+            normalized_topic = "general"
+        return WebSearchToolRequest(
+            query=query.strip(),
+            topic=normalized_topic,
+            limit=clamp_web_limit(limit_raw),
+        )
+
+
 def clamp_days(days: int) -> int:
     return max(1, min(5, days))
 
@@ -383,6 +444,10 @@ def clamp_news_days(days: int) -> int:
 
 
 def clamp_news_limit(limit: int) -> int:
+    return max(1, min(20, limit))
+
+
+def clamp_web_limit(limit: int) -> int:
     return max(1, min(20, limit))
 
 
@@ -402,4 +467,8 @@ def akshare_ok_response(result: AkshareToolResultPayload) -> AkshareToolOkRespon
 
 
 def news_aggregator_ok_response(result: NewsAggregatorToolResultPayload) -> NewsAggregatorToolOkResponse:
+    return {"ok": True, "result": result}
+
+
+def web_search_ok_response(result: WebSearchToolResultPayload) -> WebSearchToolOkResponse:
     return {"ok": True, "result": result}

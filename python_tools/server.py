@@ -18,11 +18,14 @@ from python_tools.models import (
     NewsAggregatorToolResponsePayload,
     WeatherToolRequest,
     WeatherToolResponsePayload,
+    WebSearchToolRequest,
+    WebSearchToolResponsePayload,
     err_response,
 )
 from python_tools.tools.akshare_router import run_akshare_tool
 from python_tools.tools.fundamental_analyzer_router import run_fundamental_analyzer_tool
 from python_tools.tools.news_aggregator_router import run_news_aggregator_tool
+from python_tools.tools.web_search_router import run_web_search_tool
 from python_tools.tools.weather import run_weather_tool
 
 load_python_tools_dotenv()
@@ -56,7 +59,13 @@ class ToolRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = self.path.split("?", 1)[0].rstrip("/")
-        if path not in {"/tools/weather", "/tools/akshare", "/tools/fundamental-analyzer", "/tools/news-aggregator"}:
+        if path not in {
+            "/tools/weather",
+            "/tools/akshare",
+            "/tools/fundamental-analyzer",
+            "/tools/news-aggregator",
+            "/tools/web-search",
+        }:
             self._send_json(
                 HTTPStatus.NOT_FOUND,
                 {"ok": False, "error": {"code": "not_found", "message": "Unknown path."}},
@@ -128,6 +137,19 @@ class ToolRequestHandler(BaseHTTPRequestHandler):
                 return
 
             result: NewsAggregatorToolResponsePayload = run_news_aggregator_tool(req)
+            self._send_json(HTTPStatus.OK, dict(result))
+            return
+
+        if path == "/tools/web-search":
+            req = WebSearchToolRequest.from_json(data)
+            if req is None:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    err_response("invalid_arguments", "Invalid web search tool arguments."),
+                )
+                return
+
+            result: WebSearchToolResponsePayload = run_web_search_tool(req)
             self._send_json(HTTPStatus.OK, dict(result))
             return
 
