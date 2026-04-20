@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildChatMessages } from "@main/services/prompt";
+import { buildChatMessages, buildToolLoopMessages } from "@main/services/prompt";
 import type { Message, RetrievedSource, Settings } from "@shared/types";
 
 const settings: Settings = {
@@ -48,5 +48,16 @@ describe("buildChatMessages", () => {
     expect(messages[0].content).toContain("Reply in zh-CN");
     expect(messages[0].content).toContain("planning.md");
     expect(messages.at(-1)?.content).toBe("Summarize launch risk");
+  });
+
+  it("adds direct-answer instructions for tool-backed follow-up turns", () => {
+    const messages = buildToolLoopMessages({
+      settings,
+      recentMessages: [userMessage("帮我分析一下贵州茅台的基本面")],
+      retrievedSources: []
+    });
+
+    expect(messages[0].content).toContain("After receiving a tool result, answer the user's original request directly.");
+    expect(messages[0].content).toContain("Do not reply with generic follow-up questions");
   });
 });

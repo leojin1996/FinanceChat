@@ -172,8 +172,14 @@ describe("App renderer", () => {
       screen.getByText("我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。")
     ).toBeInTheDocument();
     expect(screen.getByText("你可以直接输入问题，也可以先点下面的示例。")).toBeInTheDocument();
+    expect(screen.getByText("行情观察")).toBeInTheDocument();
+    expect(screen.getByText("基本面 / 财报")).toBeInTheDocument();
+    expect(screen.getByText("消息面 / 资金面")).toBeInTheDocument();
+    expect(screen.getByText("策略 / 组合")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "今天大盘怎么看？" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "帮我分析一下贵州茅台的基本面" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "北向资金最近在买什么" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "如果我偏长期持有，怎么配 A 股" })).toBeInTheDocument();
   });
 
   it("submits a starter prompt through the normal send flow", async () => {

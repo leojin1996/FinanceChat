@@ -23,6 +23,10 @@ export type I18nKey =
   | "chat.guidedGreeting"
   | "chat.guidedCapabilities"
   | "chat.guidedHandoff"
+  | "chat.exampleGroup.market"
+  | "chat.exampleGroup.fundamentals"
+  | "chat.exampleGroup.news"
+  | "chat.exampleGroup.strategy"
   | "chat.new"
   | "chat.memory"
   | "chat.knowledge"
@@ -75,6 +79,10 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.guidedGreeting": "我是您的智能理财助手，专注 A 股市场。",
     "chat.guidedCapabilities": "我可以帮你查看个股信息、分析基本面和财报、梳理行情与消息面，并根据你的目标整理投资思路。",
     "chat.guidedHandoff": "你可以直接输入问题，也可以先点下面的示例。",
+    "chat.exampleGroup.market": "行情观察",
+    "chat.exampleGroup.fundamentals": "基本面 / 财报",
+    "chat.exampleGroup.news": "消息面 / 资金面",
+    "chat.exampleGroup.strategy": "策略 / 组合",
     "chat.new": "新对话",
     "chat.memory": "长期记忆",
     "chat.knowledge": "知识库",
@@ -125,6 +133,10 @@ const dictionaries: Record<Language, Partial<Record<I18nKey, string>>> = {
     "chat.guidedGreeting": "Hello, I'm the FinanceHub investment assistant, focused on the A-share market.",
     "chat.guidedCapabilities": "I can help you review stocks, analyze fundamentals and financials, track market and news signals, and organize investment ideas around your goals.",
     "chat.guidedHandoff": "You can type your own question, or start with one of these examples.",
+    "chat.exampleGroup.market": "Market Pulse",
+    "chat.exampleGroup.fundamentals": "Fundamentals / Earnings",
+    "chat.exampleGroup.news": "News / Fund Flows",
+    "chat.exampleGroup.strategy": "Strategy / Portfolio",
     "chat.new": "New chat",
     "chat.memory": "Memory",
     "chat.knowledge": "Knowledge",

@@ -35,6 +35,16 @@ import type {
 import "./styles.css";
 
 type View = "onboarding" | "chat" | "history" | "settings";
+type StarterPromptGroupLabelKey =
+  | "chat.exampleGroup.market"
+  | "chat.exampleGroup.fundamentals"
+  | "chat.exampleGroup.news"
+  | "chat.exampleGroup.strategy";
+
+type StarterPromptGroup = {
+  labelKey: StarterPromptGroupLabelKey;
+  prompts: string[];
+};
 
 const emptyHealth: OllamaHealth = {
   running: false,
@@ -63,17 +73,55 @@ const createLocalMessage = (role: "user" | "assistant", content: string): Messag
   createdAt: nowIso()
 });
 
-const starterPromptsByLanguage: Record<Language, string[]> = {
-  "zh-CN": ["今天大盘怎么看？", "帮我分析一下贵州茅台的基本面", "看看宁德时代最近三天的消息面", "给我一份稳健型投资建议"],
+const starterPromptGroupsByLanguage: Record<Language, StarterPromptGroup[]> = {
+  "zh-CN": [
+    {
+      labelKey: "chat.exampleGroup.market",
+      prompts: ["今天大盘怎么看？", "看看沪深300最近走势", "贵州茅台资金流怎么样"]
+    },
+    {
+      labelKey: "chat.exampleGroup.fundamentals",
+      prompts: ["帮我分析一下贵州茅台的基本面", "看下宁德时代最新财报重点", "招商银行估值贵不贵"]
+    },
+    {
+      labelKey: "chat.exampleGroup.news",
+      prompts: ["看看宁德时代最近三天的消息面", "最近有哪些白酒板块催化", "北向资金最近在买什么"]
+    },
+    {
+      labelKey: "chat.exampleGroup.strategy",
+      prompts: ["给我一份稳健型投资建议", "如果我偏长期持有，怎么配 A 股"]
+    }
+  ],
   "en-US": [
-    "What is the market doing today?",
-    "Analyze Kweichow Moutai's fundamentals",
-    "Summarize CATL news from the last 3 days",
-    "Give me a conservative investment suggestion"
+    {
+      labelKey: "chat.exampleGroup.market",
+      prompts: ["What is the market doing today?", "Show me the recent CSI 300 trend", "How is Kweichow Moutai fund flow looking?"]
+    },
+    {
+      labelKey: "chat.exampleGroup.fundamentals",
+      prompts: [
+        "Analyze Kweichow Moutai's fundamentals",
+        "Highlight the latest CATL earnings takeaways",
+        "Is China Merchants Bank expensive right now?"
+      ]
+    },
+    {
+      labelKey: "chat.exampleGroup.news",
+      prompts: [
+        "Summarize CATL news from the last 3 days",
+        "What are the latest catalysts for baijiu stocks?",
+        "What has northbound capital been buying recently?"
+      ]
+    },
+    {
+      labelKey: "chat.exampleGroup.strategy",
+      prompts: ["Give me a conservative investment suggestion", "How would you build a long-term A-share allocation?"]
+    }
   ]
 };
 
-const getStarterPrompts = (language: Language) => starterPromptsByLanguage[language] ?? starterPromptsByLanguage["en-US"];
+const getStarterPromptGroups = (language: Language) =>
+  starterPromptGroupsByLanguage[language] ?? starterPromptGroupsByLanguage["en-US"];
 
 function StatusPill({ health, settings, t }: { health: OllamaHealth; settings: Settings; t: (key: string) => string }) {
   const ready = health.running && health.chatModelAvailable && health.embeddingModelAvailable;
@@ -299,7 +347,7 @@ function GuidedEmptyChat({
   onSelectPrompt: (prompt: string) => void;
   isSending: boolean;
 }) {
-  const starterPrompts = getStarterPrompts(language);
+  const starterPromptGroups = getStarterPromptGroups(language);
 
   return (
     <div className="guided-empty-chat">
@@ -311,11 +359,23 @@ function GuidedEmptyChat({
           <p className="guided-empty-greeting">{t("chat.guidedGreeting")}</p>
           <p>{t("chat.guidedCapabilities")}</p>
           <p className="guided-empty-handoff">{t("chat.guidedHandoff")}</p>
-          <div className="guided-starter-prompts">
-            {starterPrompts.map((prompt) => (
-              <button key={prompt} type="button" disabled={isSending} onClick={() => onSelectPrompt(prompt)}>
-                {prompt}
-              </button>
+          <div className="guided-starter-groups">
+            {starterPromptGroups.map((group) => (
+              <section key={group.labelKey} className="guided-starter-group">
+                <h3 className="guided-starter-group-title">{t(group.labelKey)}</h3>
+                <div className="guided-starter-prompts">
+                  {group.prompts.map((prompt) => (
+                    <button
+                      key={`${group.labelKey}-${prompt}`}
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => onSelectPrompt(prompt)}
+                    >
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         </div>

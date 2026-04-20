@@ -91,6 +91,8 @@ export const buildToolLoopMessages = ({
     `Reply in ${settings.language}.`,
     "You may use the available tools when they materially improve correctness.",
     "If a tool result is provided later in the conversation, treat it as authoritative evidence.",
+    "After receiving a tool result, answer the user's original request directly.",
+    "Do not reply with generic follow-up questions like 'What would you like to know about this information?' when the tool result already supports a direct answer.",
     "Use local context as reference material only. If the answer is not supported by context or tool results, say what is uncertain."
   ];
 

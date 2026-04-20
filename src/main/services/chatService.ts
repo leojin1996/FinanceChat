@@ -6,7 +6,13 @@ import {
   buildWeatherFinalMessages,
   type OllamaChatMessage
 } from "./prompt";
-import { inferWeatherToolDecision, parseToolDecisionJson } from "./toolDecision";
+import {
+  inferAkshareToolArguments,
+  inferFundamentalAnalyzerToolArguments,
+  inferNewsAggregatorToolArguments,
+  inferWeatherToolDecision,
+  parseToolDecisionJson
+} from "./toolDecision";
 import { createToolRegistry, type ToolRegistry } from "./toolRegistry";
 import type { AppStore } from "./appStore";
 import type {
@@ -95,6 +101,125 @@ const previewUserMessage = (content: string): string => {
   return compact.length > 80 ? `${compact.slice(0, 80)}...` : compact;
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+type ToolFailurePayload = {
+  ok: false;
+  error: {
+    code: string;
+    message: string;
+  };
+};
+
+const isToolFailurePayload = (value: unknown): value is ToolFailurePayload => {
+  if (!isRecord(value) || value.ok !== false || !isRecord(value.error)) {
+    return false;
+  }
+
+  return typeof value.error.code === "string" && typeof value.error.message === "string";
+};
+
+const extractToolQuery = (rawArgs: unknown): string => {
+  if (!isRecord(rawArgs) || typeof rawArgs.query !== "string") {
+    return "";
+  }
+
+  return rawArgs.query.trim();
+};
+
+const buildToolLoopModelFailureFallback = (
+  language: Settings["language"],
+  lastToolSummary: string | null
+): string => {
+  if (language === "en-US") {
+    return lastToolSummary
+      ? `The tool call finished, but the model failed while drafting the final answer. Last tool status: ${lastToolSummary}`
+      : "The tool call finished, but the model failed while drafting the final answer. Please try again.";
+  }
+
+  return lastToolSummary
+    ? `工具调用已完成，但模型总结阶段失败。最后工具状态：${lastToolSummary}`
+    : "工具调用已完成，但模型总结阶段失败。请稍后重试。";
+};
+
+const isGenericToolFollowUp = (content: string): boolean => {
+  const normalized = content.replace(/\s+/g, " ").trim().toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+
+  const genericPatterns = [
+    "what would you like to know about this information?",
+    "what would you like to know about this information",
+    "what else would you like to know about this information?",
+    "what else would you like to know about this information",
+    "what would you like to know about this company?",
+    "what would you like to know about this company",
+    "你还想了解这方面的什么信息",
+    "您还想了解这方面的什么信息",
+    "你想了解这方面的什么信息",
+    "您想了解这方面的什么信息",
+    "关于这些信息你还想了解什么",
+    "关于这些信息您还想了解什么"
+  ];
+
+  return genericPatterns.some((pattern) => normalized === pattern);
+};
+
+const buildToolGenericFollowUpFallback = (
+  language: Settings["language"],
+  lastToolSummary: string | null
+): string => {
+  if (!lastToolSummary) {
+    return buildToolLoopModelFailureFallback(language, lastToolSummary);
+  }
+
+  if (language === "en-US") {
+    return `Here is the direct conclusion based on the tool result: ${lastToolSummary}`;
+  }
+
+  return `我已经根据工具结果整理出直接结论：${lastToolSummary}`;
+};
+
+const buildToolFailureFallback = (
+  language: Settings["language"],
+  toolName: string,
+  rawArgs: unknown,
+  failure: ToolFailurePayload
+): string => {
+  const query = extractToolQuery(rawArgs);
+
+  if (toolName === "fundamental_analyzer.analyze_company") {
+    if (failure.error.code === "fundamental_analyzer_upstream_transport_error") {
+      if (language === "en-US") {
+        return query
+          ? `Unable to fetch fundamental data for ${query}: the fundamental tool cannot currently reach its upstream data source. Please try again later.`
+          : "Unable to fetch fundamental data: the fundamental tool cannot currently reach its upstream data source. Please try again later.";
+      }
+
+      return query
+        ? `暂时无法获取${query}的基本面数据：基本面工具当前无法连接上游数据源。请稍后重试。`
+        : "暂时无法获取基本面数据：基本面工具当前无法连接上游数据源。请稍后重试。";
+    }
+
+    if (language === "en-US") {
+      return query
+        ? `Unable to complete the fundamental analysis for ${query}: ${failure.error.code}. Please try again later.`
+        : `Unable to complete the fundamental analysis: ${failure.error.code}. Please try again later.`;
+    }
+
+    return query
+      ? `暂时无法完成${query}的基本面分析：${failure.error.code}。请稍后重试。`
+      : `暂时无法完成基本面分析：${failure.error.code}。请稍后重试。`;
+  }
+
+  if (language === "en-US") {
+    return `The tool returned a failure payload (${failure.error.code}). Please try again later.`;
+  }
+
+  return `工具返回失败（${failure.error.code}）。请稍后重试。`;
+};
+
 export const resolveContextWindow = (
   configuredWindow: number,
   messages: Array<{ content: string }>,
@@ -169,6 +294,9 @@ export class ChatService {
     recentMessages: Message[];
     retrievedSources: RetrievedSource[];
     heuristicWeatherDecision: ReturnType<typeof inferWeatherToolDecision>;
+    heuristicFundamentalDecision: FundamentalAnalyzerToolArguments | null;
+    heuristicNewsDecision: NewsAggregatorToolArguments | null;
+    heuristicAkshareDecision: AkshareToolArguments | null;
     abortSignal: AbortSignal;
     pushTrace: (entry: Omit<ToolTraceEntry, "id" | "createdAt">) => void;
   }): Promise<{ content: string; thinking?: string; usedTools: boolean }> {
@@ -183,42 +311,132 @@ export class ChatService {
     });
     const tools = this.toolRegistry.listDefinitions();
     let usedTools = false;
+    let lastToolSummary: string | null = null;
 
     for (let round = 1; round <= 4; round += 1) {
-      const response = await this.decisionClient.chatWithTools({
-        model: input.settings.chatModel,
-        messages: loopMessages,
-        tools,
-        options: {
-          temperature: 0,
-          top_p: input.settings.topP,
-          top_k: input.settings.topK,
-          num_ctx: resolveContextWindow(input.settings.contextWindow, [{ content: input.userMessage.content }])
-        },
-        signal: input.abortSignal
-      });
+      let response: ChatWithToolsResult;
+      try {
+        response = await this.decisionClient.chatWithTools({
+          model: input.settings.chatModel,
+          messages: loopMessages,
+          tools,
+          options: {
+            temperature: 0,
+            top_p: input.settings.topP,
+            top_k: input.settings.topK,
+            num_ctx: resolveContextWindow(input.settings.contextWindow, [{ content: input.userMessage.content }])
+          },
+          signal: input.abortSignal
+        });
+      } catch (error) {
+        if (!usedTools) {
+          throw error;
+        }
+
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn("[chat-service] native tool loop summary stage failed after tool execution", {
+          preview: previewUserMessage(input.userMessage.content),
+          round,
+          error: message,
+          lastToolSummary
+        });
+        input.pushTrace({
+          step: "agent_loop_completed",
+          round,
+          summary: lastToolSummary ?? undefined,
+          error: message
+        });
+        return {
+          content: buildToolLoopModelFailureFallback(input.settings.language, lastToolSummary),
+          usedTools
+        };
+      }
 
       let toolCalls = response.message.toolCalls ?? [];
       const assistantThinking = response.message.thinking;
       const assistantContent = response.message.content;
 
-      if (toolCalls.length === 0 && round === 1 && input.heuristicWeatherDecision) {
-        toolCalls = [
-          {
-            type: "function",
-            function: {
-              name: "weather.get_weather",
-              arguments: input.heuristicWeatherDecision.arguments
+      if (toolCalls.length === 0 && round === 1) {
+        if (input.heuristicWeatherDecision) {
+          toolCalls = [
+            {
+              type: "function",
+              function: {
+                name: "weather.get_weather",
+                arguments: input.heuristicWeatherDecision.arguments
+              }
             }
-          }
-        ];
-        console.warn("[chat-service] native tool loop used heuristic first call", {
-          preview: previewUserMessage(input.userMessage.content),
-          inferredLocation: input.heuristicWeatherDecision.arguments.locationQuery || "ip"
-        });
+          ];
+          console.warn("[chat-service] native tool loop used heuristic first call", {
+            preview: previewUserMessage(input.userMessage.content),
+            heuristicTool: "weather.get_weather",
+            inferredLocation: input.heuristicWeatherDecision.arguments.locationQuery || "ip"
+          });
+        } else if (input.heuristicFundamentalDecision && this.fundamentalAnalyzerToolsClient) {
+          toolCalls = [
+            {
+              type: "function",
+              function: {
+                name: "fundamental_analyzer.analyze_company",
+                arguments: input.heuristicFundamentalDecision
+              }
+            }
+          ];
+          console.warn("[chat-service] native tool loop used heuristic first call", {
+            preview: previewUserMessage(input.userMessage.content),
+            heuristicTool: "fundamental_analyzer.analyze_company",
+            query: input.heuristicFundamentalDecision.query
+          });
+        } else if (input.heuristicNewsDecision && this.newsAggregatorToolsClient) {
+          toolCalls = [
+            {
+              type: "function",
+              function: {
+                name: "news_aggregator.aggregate_news",
+                arguments: input.heuristicNewsDecision
+              }
+            }
+          ];
+          console.warn("[chat-service] native tool loop used heuristic first call", {
+            preview: previewUserMessage(input.userMessage.content),
+            heuristicTool: "news_aggregator.aggregate_news",
+            query: input.heuristicNewsDecision.query,
+            scope: input.heuristicNewsDecision.scope
+          });
+        } else if (input.heuristicAkshareDecision && this.akshareToolsClient) {
+          toolCalls = [
+            {
+              type: "function",
+              function: {
+                name: "akshare.query_market_data",
+                arguments: input.heuristicAkshareDecision
+              }
+            }
+          ];
+          console.warn("[chat-service] native tool loop used heuristic first call", {
+            preview: previewUserMessage(input.userMessage.content),
+            heuristicTool: "akshare.query_market_data",
+            query: input.heuristicAkshareDecision.query,
+            action: input.heuristicAkshareDecision.action
+          });
+        }
       }
 
       if (toolCalls.length === 0) {
+        if (usedTools && isGenericToolFollowUp(assistantContent) && lastToolSummary) {
+          input.pushTrace({
+            step: "agent_loop_completed",
+            round,
+            summary: lastToolSummary,
+            error: "post_tool_generic_follow_up"
+          });
+          return {
+            content: buildToolGenericFollowUpFallback(input.settings.language, lastToolSummary),
+            thinking: assistantThinking,
+            usedTools
+          };
+        }
+
         input.pushTrace({
           step: "agent_loop_completed",
           round,
@@ -273,6 +491,7 @@ export class ChatService {
             summary: execution.summary,
             round
           });
+          lastToolSummary = execution.summary;
           input.pushTrace({
             step: "tool_call_succeeded",
             round,
@@ -282,6 +501,30 @@ export class ChatService {
             resultJson: JSON.stringify(execution.result),
             summary: execution.summary
           });
+          if (isToolFailurePayload(execution.result)) {
+            const fallbackError = `${execution.result.error.code}: ${execution.result.error.message}`;
+            console.warn("[chat-service] native tool loop short-circuited on tool failure payload", {
+              preview: previewUserMessage(input.userMessage.content),
+              toolName: execution.toolName,
+              error: fallbackError,
+              round
+            });
+            input.pushTrace({
+              step: "agent_loop_completed",
+              round,
+              summary: execution.summary,
+              error: fallbackError
+            });
+            return {
+              content: buildToolFailureFallback(
+                input.settings.language,
+                execution.toolName,
+                execution.args,
+                execution.result
+              ),
+              usedTools
+            };
+          }
           loopMessages.push({
             role: "tool",
             tool_name: execution.toolName,
@@ -295,6 +538,7 @@ export class ChatService {
             error: message,
             round
           });
+          lastToolSummary = `${call.function.name} execution failed: ${message}`;
           input.pushTrace({
             step: "tool_call_failed",
             round,
@@ -341,6 +585,9 @@ export class ChatService {
     const settings = await this.store.getSettings();
     const createdAt = nowIso();
     const heuristicWeatherDecision = inferWeatherToolDecision(request.content);
+    const heuristicFundamentalDecision = inferFundamentalAnalyzerToolArguments(request.content);
+    const heuristicNewsDecision = inferNewsAggregatorToolArguments(request.content);
+    const heuristicAkshareDecision = inferAkshareToolArguments(request.content);
     const likelyWeatherQuery = heuristicWeatherDecision !== null;
     const existing = request.conversationId ? await this.store.getConversation(request.conversationId) : null;
     const conversation: Conversation =
@@ -404,6 +651,9 @@ export class ChatService {
           recentMessages,
           retrievedSources,
           heuristicWeatherDecision,
+          heuristicFundamentalDecision,
+          heuristicNewsDecision,
+          heuristicAkshareDecision,
           abortSignal: abortController.signal,
           pushTrace
         });

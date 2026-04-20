@@ -642,6 +642,750 @@ describe("ChatService", () => {
     expect(result.assistantMessage.content).toBe("贵州茅台基本面扎实，但当前估值偏高。");
   });
 
+  it("returns a fallback answer when the post-tool Ollama summary call fails", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "fundamental_analyzer.analyze_company",
+                arguments: {
+                  query: "贵州茅台",
+                  market: "cn_stock"
+                } satisfies FundamentalAnalyzerToolArguments
+              }
+            }
+          ]
+        }
+      })
+      .mockRejectedValueOnce(
+        new Error(
+          "Ollama chat failed: 500 {\"error\":\"model runner has unexpectedly stopped, this may be due to resource limitations or an internal error\"}"
+        )
+      );
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台基本面稳健，但估值偏高。",
+        market: "cn_stock" as const,
+        analysisVersion: "v1_cn_stock",
+        resolvedCompany: {
+          name: "贵州茅台",
+          code: "600519",
+          tsCode: "600519.SH",
+          exchange: "SSE",
+          industry: "白酒"
+        },
+        sourceBreakdown: {
+          companyProfile: "tushare",
+          valuation: "akshare"
+        },
+        companyProfile: {},
+        scorecard: {
+          financialQuality: { score: 5 as const, reason: "现金流和利润质量好" },
+          profitability: { score: 5 as const, reason: "ROE与毛利率领先" },
+          growth: { score: 4 as const, reason: "增长趋稳" },
+          valuation: { score: 2 as const, reason: "估值高于同行" },
+          risk: { score: 4 as const, reason: "红旗较少" },
+          overall: { score: 4 as const, reason: "基本面强但估值贵" }
+        },
+        financialQuality: {},
+        profitability: {},
+        growth: {},
+        valuation: {},
+        peerComparison: {},
+        riskFlags: [],
+        conclusion: {
+          oneLineVerdict: "值得跟踪，但需要更好的价格。",
+          highlights: [],
+          coreRisks: [],
+          watchItems: []
+        }
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-post-tool-fallback",
+      content: "帮我分析一下贵州茅台的基本面",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callFundamentalAnalyzer).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        market: "cn_stock"
+      },
+      expect.any(AbortSignal)
+    );
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe(
+      "工具调用已完成，但模型总结阶段失败。最后工具状态：贵州茅台基本面稳健，但估值偏高。"
+    );
+    expect(result.assistantMessage.toolTrace?.at(-1)).toMatchObject({
+      step: "agent_loop_completed",
+      round: 2,
+      error:
+        "Ollama chat failed: 500 {\"error\":\"model runner has unexpectedly stopped, this may be due to resource limitations or an internal error\"}"
+    });
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("short-circuits to a deterministic fallback when a heuristic tool call returns a failure payload", async () => {
+    const store = await createStore();
+    const chatWithTools = vi.fn().mockResolvedValueOnce({
+      message: {
+        role: "assistant",
+        content: "您好！请问您有什么需要我帮助的吗？"
+      }
+    });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn(async () => ({
+      ok: false as const,
+      error: {
+        code: "fundamental_analyzer_upstream_transport_error",
+        message: "upstream proxy failure"
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-failure-short-circuit",
+      content: "帮我分析一下贵州茅台的基本面",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(1);
+    expect(callFundamentalAnalyzer).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        market: "cn_stock"
+      },
+      expect.any(AbortSignal)
+    );
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe(
+      "暂时无法获取贵州茅台的基本面数据：基本面工具当前无法连接上游数据源。请稍后重试。"
+    );
+    expect(result.assistantMessage.toolTrace?.at(-1)).toMatchObject({
+      step: "agent_loop_completed",
+      round: 1,
+      summary: "Fundamental analyzer failed: fundamental_analyzer_upstream_transport_error",
+      error: "fundamental_analyzer_upstream_transport_error: upstream proxy failure"
+    });
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the tool summary when the post-tool model answer is only a generic follow-up", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "",
+          toolCalls: [
+            {
+              type: "function",
+              function: {
+                index: 0,
+                name: "fundamental_analyzer.analyze_company",
+                arguments: {
+                  query: "贵州茅台",
+                  market: "cn_stock"
+                } satisfies FundamentalAnalyzerToolArguments
+              }
+            }
+          ]
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "What would you like to know about this information?"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台需要更谨慎评估，相对同行来看估值偏高，安全边际有限。",
+        market: "cn_stock" as const,
+        analysisVersion: "v1_cn_stock",
+        resolvedCompany: {
+          name: "贵州茅台",
+          code: "600519",
+          tsCode: "600519.SH",
+          exchange: "SSE",
+          industry: "白酒"
+        },
+        sourceBreakdown: {
+          valuation: "tushare",
+          income: "tushare"
+        },
+        companyProfile: {},
+        scorecard: {
+          financialQuality: { score: 5 as const, reason: "现金流和利润质量好" },
+          profitability: { score: 5 as const, reason: "ROE与毛利率领先" },
+          growth: { score: 4 as const, reason: "增长趋稳" },
+          valuation: { score: 2 as const, reason: "估值高于同行" },
+          risk: { score: 4 as const, reason: "红旗较少" },
+          overall: { score: 4 as const, reason: "基本面强但估值贵" }
+        },
+        financialQuality: {},
+        profitability: {},
+        growth: {},
+        valuation: {},
+        peerComparison: {},
+        riskFlags: [],
+        conclusion: {
+          oneLineVerdict: "值得跟踪，但需要更好的价格。",
+          highlights: [],
+          coreRisks: [],
+          watchItems: []
+        }
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-generic-follow-up-fallback",
+      content: "帮我分析一下贵州茅台的基本面",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callFundamentalAnalyzer).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        market: "cn_stock"
+      },
+      expect.any(AbortSignal)
+    );
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe(
+      "我已经根据工具结果整理出直接结论：贵州茅台需要更谨慎评估，相对同行来看估值偏高，安全边际有限。"
+    );
+    expect(result.assistantMessage.toolTrace?.at(-1)).toMatchObject({
+      step: "agent_loop_completed",
+      round: 2,
+      summary: "贵州茅台需要更谨慎评估，相对同行来看估值偏高，安全边际有限。",
+      error: "post_tool_generic_follow_up"
+    });
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("falls back to heuristic fundamental analyzer routing in the native tool loop when the model skips the tool", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "我需要更多上下文来分析。"
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "贵州茅台基本面分析已经返回。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台基本面稳健，但估值偏高。",
+        market: "cn_stock" as const,
+        analysisVersion: "v1_cn_stock",
+        resolvedCompany: {
+          name: "贵州茅台",
+          code: "600519",
+          tsCode: "600519.SH",
+          exchange: "SSE",
+          industry: "白酒"
+        },
+        sourceBreakdown: {
+          companyProfile: "tushare",
+          valuation: "akshare"
+        },
+        companyProfile: {},
+        scorecard: {
+          financialQuality: { score: 5 as const, reason: "现金流和利润质量好" },
+          profitability: { score: 5 as const, reason: "ROE与毛利率领先" },
+          growth: { score: 4 as const, reason: "增长趋稳" },
+          valuation: { score: 2 as const, reason: "估值高于同行" },
+          risk: { score: 4 as const, reason: "红旗较少" },
+          overall: { score: 4 as const, reason: "基本面强但估值贵" }
+        },
+        financialQuality: {},
+        profitability: {},
+        growth: {},
+        valuation: {},
+        peerComparison: {},
+        riskFlags: [],
+        conclusion: {
+          oneLineVerdict: "值得跟踪，但需要更好的价格。",
+          highlights: [],
+          coreRisks: [],
+          watchItems: []
+        }
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-fundamental-heuristic",
+      content: "帮我分析一下贵州茅台的基本面",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callFundamentalAnalyzer).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        market: "cn_stock"
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callAkshare).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("贵州茅台基本面分析已经返回。");
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("falls back to heuristic news aggregation routing in the native tool loop when the model skips the tool", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "我需要更多上下文来分析消息面。"
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "贵州茅台近一周消息面已经返回。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn();
+    const callFundamentalAnalyzer = vi.fn();
+    const callNewsAggregator = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台近 7 天新闻情绪偏中性。",
+        query: "贵州茅台",
+        scope: "stock" as const,
+        days: 7,
+        sentimentOverview: {
+          positive: 1,
+          negative: 1,
+          neutral: 2,
+          temperature: "中性" as const
+        },
+        coreEvents: [],
+        storylines: ["市场继续关注批价与渠道反馈"],
+        watchItems: ["关注后续公告"],
+        sourcesUsed: ["Tavily"],
+        notes: []
+      }
+    }));
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer },
+      { callNewsAggregator }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-news-heuristic",
+      content: "帮我看下贵州茅台最近消息面",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callNewsAggregator).toHaveBeenCalledWith(
+      {
+        query: "贵州茅台",
+        scope: "stock",
+        days: 7,
+        limit: 10
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callAkshare).not.toHaveBeenCalled();
+    expect(callFundamentalAnalyzer).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("贵州茅台近一周消息面已经返回。");
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("falls back to heuristic market-data routing in the native tool loop when the model skips the tool", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "我需要更多上下文来分析行情。"
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "贵州茅台最新行情已经返回。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "贵州茅台报价摘要",
+        market: "stock" as const,
+        action: "quote" as const,
+        resolvedQuery: "600519",
+        upstream: "ak.stock_zh_a_spot_em",
+        columns: ["代码", "名称", "最新价"],
+        rows: [{ 代码: "600519", 名称: "贵州茅台", 最新价: 1500.12 }],
+        rowCount: 1,
+        sampled: false
+      }
+    }));
+    const callFundamentalAnalyzer = vi.fn();
+    const callNewsAggregator = vi.fn();
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer },
+      { callNewsAggregator }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-akshare-heuristic",
+      content: "看看贵州茅台最新行情",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callAkshare).toHaveBeenCalledWith(
+      {
+        market: "stock",
+        action: "quote",
+        query: "贵州茅台",
+        startDate: "",
+        endDate: "",
+        period: "daily",
+        adjust: "none",
+        reportType: "balance_sheet",
+        limit: 10
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callFundamentalAnalyzer).not.toHaveBeenCalled();
+    expect(callNewsAggregator).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("贵州茅台最新行情已经返回。");
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("falls back to broad-market AkShare routing in the native tool loop when the model skips the tool", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "我需要更多上下文来分析大盘。"
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "A股大盘资金流已经返回。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "A股市场资金流摘要",
+        market: "stock" as const,
+        action: "market_fund_flow" as const,
+        resolvedQuery: "A股市场",
+        upstream: "ak.stock_market_fund_flow",
+        columns: ["日期", "主力净流入-净额"],
+        rows: [{ 日期: "2026-04-17", "主力净流入-净额": 123456789 }],
+        rowCount: 1,
+        sampled: false
+      }
+    }));
+    const callFundamentalAnalyzer = vi.fn();
+    const callNewsAggregator = vi.fn();
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer },
+      { callNewsAggregator }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-akshare-market-heuristic",
+      content: "A股大盘怎么看",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callAkshare).toHaveBeenCalledWith(
+      {
+        market: "stock",
+        action: "market_fund_flow",
+        query: "",
+        startDate: "",
+        endDate: "",
+        period: "daily",
+        adjust: "none",
+        reportType: "balance_sheet",
+        limit: 10
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callFundamentalAnalyzer).not.toHaveBeenCalled();
+    expect(callNewsAggregator).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("A股大盘资金流已经返回。");
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
+  it("falls back to board-history AkShare routing in the native tool loop when the model skips the tool", async () => {
+    const store = await createStore();
+    const chatWithTools = vi
+      .fn()
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "我需要更多上下文来分析板块。"
+        }
+      })
+      .mockResolvedValueOnce({
+        message: {
+          role: "assistant",
+          content: "小金属行业板块走势已经返回。"
+        }
+      });
+    const search = vi.fn(async () => []);
+    const streamChat = vi.fn(async () => ({ content: "legacy path" }));
+    const indexMemory = vi.fn(async () => undefined);
+    const callWeather = vi.fn();
+    const callAkshare = vi.fn(async () => ({
+      ok: true as const,
+      result: {
+        summary: "小金属行业板块近阶段走势摘要",
+        market: "industry_board" as const,
+        action: "history" as const,
+        resolvedQuery: "小金属",
+        upstream: "ak.stock_board_industry_hist_em",
+        columns: ["日期", "收盘"],
+        rows: [{ 日期: "2026-04-17", 收盘: 1024.5 }],
+        rowCount: 1,
+        sampled: false,
+        timeRange: {
+          startDate: "",
+          endDate: "",
+          period: "daily" as const
+        }
+      }
+    }));
+    const callFundamentalAnalyzer = vi.fn();
+    const callNewsAggregator = vi.fn();
+
+    const service = new ChatService(
+      store,
+      { streamChat },
+      {
+        search,
+        indexMemory
+      },
+      {
+        chatOnce: vi.fn(async () => '{"tool":"none"}'),
+        chatWithTools
+      } as never,
+      { callWeather },
+      { callAkshare },
+      { callFundamentalAnalyzer },
+      { callNewsAggregator }
+    );
+
+    const result = await service.send({
+      requestId: "req-native-tool-loop-akshare-board-heuristic",
+      content: "看看小金属行业板块走势",
+      memoryEnabled: true,
+      knowledgeEnabled: true
+    });
+
+    expect(chatWithTools).toHaveBeenCalledTimes(2);
+    expect(callAkshare).toHaveBeenCalledWith(
+      {
+        market: "industry_board",
+        action: "history",
+        query: "小金属",
+        startDate: "",
+        endDate: "",
+        period: "daily",
+        adjust: "none",
+        reportType: "balance_sheet",
+        limit: 20
+      },
+      expect.any(AbortSignal)
+    );
+    expect(callWeather).not.toHaveBeenCalled();
+    expect(callFundamentalAnalyzer).not.toHaveBeenCalled();
+    expect(callNewsAggregator).not.toHaveBeenCalled();
+    expect(streamChat).not.toHaveBeenCalled();
+    expect(result.assistantMessage.content).toBe("小金属行业板块走势已经返回。");
+    expect(indexMemory).not.toHaveBeenCalled();
+  });
+
   it("runs a native tool loop with the news aggregator and returns the post-tool model answer", async () => {
     const store = await createStore();
     const chatWithTools = vi

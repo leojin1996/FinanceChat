@@ -445,6 +445,24 @@ button {
   color: #4c5568;
 }
 
+.guided-starter-groups {
+  display: grid;
+  gap: 14px;
+}
+
+.guided-starter-group {
+  display: grid;
+  gap: 8px;
+}
+
+.guided-starter-group-title {
+  margin: 0;
+  color: #56627a;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
 .guided-starter-prompts {
   display: flex;
   flex-wrap: wrap;
